@@ -33,6 +33,18 @@ class StoragePermissionHelper @Inject constructor() {
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 
+    fun hasNotificationPermission(
+        context: Context,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): Boolean = if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+    } else {
+        true
+    }
+
     fun takePersistableTreePermission(
         contentResolver: ContentResolver,
         treeUri: Uri,

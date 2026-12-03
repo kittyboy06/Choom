@@ -37,5 +37,11 @@ data class TrackEntity(
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
-    val updatedAt: Long
+    val updatedAt: Long,
+    @ColumnInfo(name = "is_user_edited", defaultValue = "0")
+    val isUserEdited: Boolean = false,
+    @ColumnInfo(name = "is_favorite", defaultValue = "0")
+    val isFavorite: Boolean = false,
+    @ColumnInfo(name = "year")
+    val year: Int? = null
 )

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.choom.app.core.design.components.ChoomArtwork
 import com.choom.app.core.design.components.ChoomButton
 import com.choom.app.core.design.components.ChoomButtonVariant
+import com.choom.app.core.design.components.ChoomErrorBanner
 import com.choom.app.core.design.components.ChoomIconButton
 import com.choom.app.core.design.components.ChoomTagBadge
 import com.choom.app.core.design.theme.ChoomMonoStyle
@@ -64,10 +65,11 @@ fun NowPlayingScreen(
     onNext: () -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onRetryPlayback: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = ChoomTheme.tokens
-    val track = state.currentTrack
+    val track = state.currentTrack ?: return
 
     Column(
         modifier = modifier
@@ -130,6 +132,15 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .fillMaxWidth(0.86f)
                     .aspectRatio(1f)
+            )
+        }
+
+        if (state.playbackError != null) {
+            ChoomErrorBanner(
+                title = "Playback error",
+                message = state.playbackError,
+                actionLabel = "Retry",
+                onAction = onRetryPlayback
             )
         }
 

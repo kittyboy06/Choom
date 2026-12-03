@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.choom.app.core.design.components.ChoomArtwork
 import com.choom.app.core.design.components.ChoomButton
 import com.choom.app.core.design.components.ChoomCard
+import com.choom.app.core.design.components.ChoomEmptyStateCard
 import com.choom.app.core.design.components.ChoomFilterChip
 import com.choom.app.core.design.components.ChoomIconButton
 import com.choom.app.core.design.components.ChoomScanProgressCard
@@ -39,8 +40,6 @@ import com.choom.app.core.design.components.ChoomTrackRow
 import com.choom.app.core.design.theme.ChoomMonoStyle
 import com.choom.app.core.design.theme.ChoomSpacing
 import com.choom.app.core.design.theme.ChoomTheme
-import com.choom.app.ui.model.UiAlbum
-import com.choom.app.ui.model.UiTrack
 import com.choom.app.ui.state.ChoomAppUiState
 
 enum class HomeCategoryTab(val label: String) {
@@ -64,8 +63,8 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = ChoomTheme.tokens
-    val featuredAlbum: UiAlbum = state.albums.first()
-    val recentTracks: List<UiTrack> = state.tracks.take(5)
+    val featuredAlbum = state.albums.firstOrNull()
+    val recentTracks = state.tracks.take(5)
 
     LazyColumn(
         modifier = modifier
@@ -93,7 +92,7 @@ fun HomeScreen(
                         modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = "${state.scanStatus.totalCount} local tracks indexed",
+                        text = "${state.tracks.size} local tracks indexed",
                         style = ChoomMonoStyle,
                         color = tokens.colors.textSecondary
                     )
@@ -127,45 +126,47 @@ fun HomeScreen(
             }
         }
 
-        item {
-            ChoomCard(
-                emphasized = true,
-                backgroundColor = if (tokens.isDark) tokens.colors.surface else tokens.colors.surface
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space4),
-                    verticalAlignment = Alignment.CenterVertically
+        if (featuredAlbum != null && state.tracks.isNotEmpty()) {
+            item {
+                ChoomCard(
+                    emphasized = true,
+                    backgroundColor = tokens.colors.surface
                 ) {
-                    ChoomArtwork(
-                        seed = featuredAlbum.artworkSeed,
-                        contentDescription = "${featuredAlbum.title} cover art",
-                        emphasized = true,
-                        showAmbientBackdrop = state.artworkAmbienceEnabled,
-                        modifier = Modifier.size(104.dp)
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space1)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space4),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        ChoomTagBadge(
-                            text = "Recent release",
-                            highlighted = true
+                        ChoomArtwork(
+                            seed = featuredAlbum.artworkSeed,
+                            contentDescription = "${featuredAlbum.title} cover art",
+                            emphasized = true,
+                            showAmbientBackdrop = state.artworkAmbienceEnabled,
+                            modifier = Modifier.size(104.dp)
                         )
-                        Text(
-                            text = featuredAlbum.title,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = tokens.colors.textPrimary
-                        )
-                        Text(
-                            text = "${featuredAlbum.artist} · ${featuredAlbum.trackCount} tracks",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.colors.textSecondary
-                        )
-                        Spacer(modifier = Modifier.height(ChoomSpacing.space1))
-                        ChoomButton(onClick = { onPlayTrack(state.tracks.first().id) }) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                            Text("Play album")
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space1)
+                        ) {
+                            ChoomTagBadge(
+                                text = "Recent release",
+                                highlighted = true
+                            )
+                            Text(
+                                text = featuredAlbum.title,
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = tokens.colors.textPrimary
+                            )
+                            Text(
+                                text = "${featuredAlbum.artist} · ${featuredAlbum.trackCount} tracks",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.colors.textSecondary
+                            )
+                            Spacer(modifier = Modifier.height(ChoomSpacing.space1))
+                            ChoomButton(onClick = { onPlayTrack(state.tracks.first().id) }) {
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                                Text("Play album")
+                            }
                         }
                     }
                 }
@@ -205,19 +206,30 @@ fun HomeScreen(
             }
         }
 
-        itemsIndexed(recentTracks, key = { _, item -> item.id }) { index, track ->
-            ChoomTrackRow(
-                index = index + 1,
-                title = track.title,
-                artist = track.artist,
-                durationFormatted = track.durationLabel,
-                codecLabel = track.codecLabel,
-                artworkSeed = track.artworkSeed,
-                isPlaying = track.id == state.currentTrackId && state.isPlaying,
-                isUnavailable = track.isUnavailable,
-                onClick = { onPlayTrack(track.id) },
-                onMoreClick = { onOpenTrackDetails(track.id) }
-            )
+        if (recentTracks.isEmpty()) {
+            item {
+                ChoomEmptyStateCard(
+                    title = "No local tracks indexed yet",
+                    description = "Grant audio permission in Settings or add a music folder under Folders to scan your device.",
+                    actionLabel = "Scan library",
+                    onAction = onToggleScan
+                )
+            }
+        } else {
+            itemsIndexed(recentTracks, key = { _, item -> item.id }) { index, track ->
+                ChoomTrackRow(
+                    index = index + 1,
+                    title = track.title,
+                    artist = track.artist,
+                    durationFormatted = track.durationLabel,
+                    codecLabel = track.codecLabel,
+                    artworkSeed = track.artworkSeed,
+                    isPlaying = track.id == state.currentTrackId && state.isPlaying,
+                    isUnavailable = track.isUnavailable,
+                    onClick = { onPlayTrack(track.id) },
+                    onMoreClick = { onOpenTrackDetails(track.id) }
+                )
+            }
         }
     }
 }

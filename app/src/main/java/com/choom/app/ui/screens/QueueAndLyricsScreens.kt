@@ -226,7 +226,7 @@ fun LyricsScreen(
     modifier: Modifier = Modifier
 ) {
     val tokens = ChoomTheme.tokens
-    val track = state.currentTrack
+    val track = state.currentTrack ?: return
 
     Column(
         modifier = modifier

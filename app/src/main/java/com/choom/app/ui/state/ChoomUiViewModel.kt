@@ -1,11 +1,19 @@
 package com.choom.app.ui.state
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.choom.app.core.database.dao.SourceWithCount
+import com.choom.app.core.database.dao.TrackWithPrimaryLocation
 import com.choom.app.core.datastore.AppPreferences
 import com.choom.app.core.design.theme.ThemeId
 import com.choom.app.core.model.SourceAvailability
 import com.choom.app.core.model.SourceType
+import com.choom.app.core.model.TrackAvailability
+import com.choom.app.library.AudioFormatSupport
+import com.choom.app.library.LibraryRepository
+import com.choom.app.playback.PlaybackController
+import com.choom.app.playback.PlaybackSnapshot
 import com.choom.app.ui.model.MetadataDraft
 import com.choom.app.ui.model.MetadataWriteStatus
 import com.choom.app.ui.model.RepeatMode
@@ -22,9 +30,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.math.abs
 
 data class ChoomAppUiState(
     val themeId: ThemeId = ThemeId.CYBERPUNK,
@@ -43,6 +53,7 @@ data class ChoomAppUiState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.ALL,
     val outputRouteLabel: String = "USB-C DAC · 24-bit / 48 kHz",
+    val playbackError: String? = null,
     val songSort: SongSortOption = SongSortOption.TITLE,
     val showFavoritesOnly: Boolean = false,
     val searchQuery: String = "",
@@ -62,32 +73,122 @@ data class ChoomAppUiState(
     ),
     val lastBackupLabel: String = "choom-backup-2026-12-01.json (412 KB)"
 ) {
-    val currentTrack: UiTrack
-        get() = tracks.firstOrNull { it.id == currentTrackId } ?: tracks.first()
+    val currentTrack: UiTrack?
+        get() = tracks.firstOrNull { it.id == currentTrackId } ?: tracks.firstOrNull()
 
     val playbackProgress: Float
-        get() = if (currentTrack.durationMs > 0) {
-            (playbackPositionMs.toFloat() / currentTrack.durationMs).coerceIn(0f, 1f)
-        } else 0f
+        get() {
+            val active = currentTrack ?: return 0f
+            return if (active.durationMs > 0) {
+                (playbackPositionMs.toFloat() / active.durationMs).coerceIn(0f, 1f)
+            } else 0f
+        }
 }
 
 @HiltViewModel
 class ChoomUiViewModel @Inject constructor(
-    private val appPreferences: AppPreferences
+    private val appPreferences: AppPreferences,
+    private val libraryRepository: LibraryRepository,
+    private val playbackController: PlaybackController
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ChoomAppUiState())
+    private val _uiState = MutableStateFlow(
+        ChoomAppUiState(
+            tracks = emptyList(),
+            albums = emptyList(),
+            artists = emptyList(),
+            playlists = emptyList(),
+            folders = emptyList(),
+            queueTrackIds = emptyList(),
+            currentTrackId = "",
+            isPlaying = false,
+            playbackPositionMs = 0L,
+            outputRouteLabel = "Phone Speaker",
+            scanStatus = ScanStatus(
+                sourceLabel = "Local library",
+                scannedCount = 0,
+                totalCount = 0,
+                skippedCount = 0,
+                isScanning = false
+            )
+        )
+    )
     val uiState: StateFlow<ChoomAppUiState> = _uiState.asStateFlow()
+
+    private var latestDbTracks: List<TrackWithPrimaryLocation> = emptyList()
 
     init {
         viewModelScope.launch {
-            appPreferences.state.collect { prefs ->
-                _uiState.update {
-                    it.copy(
-                        themeId = prefs.themeId,
-                        onboardingSeen = prefs.onboardingSeen,
-                        restoreQueueOnLaunch = prefs.restoreQueueOnLaunch,
-                        artworkAmbienceEnabled = prefs.artworkAmbienceEnabled
+            libraryRepository.ensureDefaultMediaStoreSource()
+        }
+
+        viewModelScope.launch {
+            combine(
+                appPreferences.state,
+                libraryRepository.observeTracks(),
+                libraryRepository.observeSources(),
+                libraryRepository.scanState,
+                playbackController.state
+            ) { prefs, dbTracks, dbSources, scan, playback ->
+                AppSnapshot(prefs, dbTracks, dbSources, scan, playback)
+            }.collect { snapshot ->
+                latestDbTracks = snapshot.tracks
+                playbackController.updateCatalog(snapshot.tracks, snapshot.prefs.restoreQueueOnLaunch)
+
+                val uiTracks = snapshot.tracks.mapIndexed { index, row ->
+                    row.toUiTrack(index + 1)
+                }
+                val uiAlbums = deriveAlbums(uiTracks)
+                val uiArtists = deriveArtists(uiTracks)
+                val uiFolders = snapshot.sources.map { it.toUiFolder() }
+
+                _uiState.update { prev ->
+                    val playbackQueue = snapshot.playback.queueTrackIds
+                    val resolvedQueue = playbackQueue
+                        .filter { qId -> uiTracks.any { it.id == qId } }
+                        .ifEmpty {
+                            prev.queueTrackIds.filter { qId -> uiTracks.any { it.id == qId } }
+                                .ifEmpty { uiTracks.take(25).map { it.id } }
+                        }
+
+                    val resolvedCurrentId = when {
+                        snapshot.playback.currentTrackId.isNotEmpty() &&
+                            uiTracks.any { it.id == snapshot.playback.currentTrackId } ->
+                            snapshot.playback.currentTrackId
+                        prev.currentTrackId.isNotEmpty() &&
+                            uiTracks.any { it.id == prev.currentTrackId } ->
+                            prev.currentTrackId
+                        else -> uiTracks.firstOrNull()?.id.orEmpty()
+                    }
+
+                    prev.copy(
+                        themeId = snapshot.prefs.themeId,
+                        onboardingSeen = snapshot.prefs.onboardingSeen,
+                        restoreQueueOnLaunch = snapshot.prefs.restoreQueueOnLaunch,
+                        artworkAmbienceEnabled = snapshot.prefs.artworkAmbienceEnabled,
+                        tracks = uiTracks,
+                        albums = uiAlbums,
+                        artists = uiArtists,
+                        folders = uiFolders,
+                        currentTrackId = resolvedCurrentId,
+                        queueTrackIds = resolvedQueue,
+                        isPlaying = snapshot.playback.isPlaying,
+                        playbackPositionMs = snapshot.playback.positionMs,
+                        shuffleEnabled = snapshot.playback.shuffleEnabled,
+                        repeatMode = snapshot.playback.repeatMode,
+                        outputRouteLabel = snapshot.playback.outputRouteLabel,
+                        playbackError = snapshot.playback.playbackError,
+                        scanStatus = ScanStatus(
+                            sourceLabel = snapshot.scan.sourceLabel,
+                            scannedCount = snapshot.scan.scannedCount,
+                            totalCount = if (snapshot.scan.totalCount > 0) {
+                                snapshot.scan.totalCount
+                            } else {
+                                uiTracks.size
+                            },
+                            skippedCount = snapshot.scan.skippedCount,
+                            isScanning = snapshot.scan.isScanning
+                        )
                     )
                 }
             }
@@ -105,6 +206,22 @@ class ChoomUiViewModel @Inject constructor(
         _uiState.update { it.copy(onboardingSeen = true) }
         viewModelScope.launch {
             appPreferences.setOnboardingSeen(true)
+            libraryRepository.startFullScan()
+        }
+    }
+
+    fun onAudioPermissionResult(granted: Boolean) {
+        viewModelScope.launch {
+            libraryRepository.ensureDefaultMediaStoreSource()
+            if (granted) {
+                libraryRepository.startFullScan()
+            }
+        }
+    }
+
+    fun onSafTreeSelected(treeUri: Uri) {
+        viewModelScope.launch {
+            libraryRepository.addSafTreeSource(treeUri)
         }
     }
 
@@ -123,116 +240,80 @@ class ChoomUiViewModel @Inject constructor(
     }
 
     fun playTrack(trackId: String) {
-        _uiState.update { state ->
-            val updatedQueue = if (trackId in state.queueTrackIds) {
-                state.queueTrackIds
-            } else {
-                listOf(trackId) + state.queueTrackIds
-            }
-            state.copy(
-                currentTrackId = trackId,
-                queueTrackIds = updatedQueue,
-                isPlaying = true,
-                playbackPositionMs = 0L
-            )
+        if (latestDbTracks.isEmpty()) return
+        val currentQueue = playbackController.state.value.queueTrackIds
+        if (trackId in currentQueue) {
+            playbackController.seekToQueueTrack(trackId)
+        } else {
+            playbackController.playQueue(latestDbTracks, trackId)
         }
     }
 
     fun togglePlayPause() {
-        _uiState.update { it.copy(isPlaying = !it.isPlaying) }
-    }
-
-    fun skipNext() {
-        _uiState.update { state ->
-            val queue = state.queueTrackIds
-            if (queue.isEmpty()) return@update state
-            val idx = queue.indexOf(state.currentTrackId)
-            val nextId = queue[(idx + 1) % queue.size]
-            state.copy(currentTrackId = nextId, playbackPositionMs = 0L, isPlaying = true)
+        val state = _uiState.value
+        if (playbackController.state.value.queueTrackIds.isEmpty() && latestDbTracks.isNotEmpty()) {
+            val targetId = state.currentTrackId.ifEmpty { latestDbTracks.first().id }
+            playbackController.playQueue(latestDbTracks, targetId)
+        } else {
+            playbackController.togglePlayPause()
         }
     }
 
-    fun skipPrevious() {
-        _uiState.update { state ->
-            val queue = state.queueTrackIds
-            if (queue.isEmpty()) return@update state
-            val idx = queue.indexOf(state.currentTrackId)
-            val prevIdx = if (idx <= 0) queue.lastIndex else idx - 1
-            state.copy(currentTrackId = queue[prevIdx], playbackPositionMs = 0L, isPlaying = true)
-        }
-    }
+    fun skipNext() = playbackController.skipNext()
+
+    fun skipPrevious() = playbackController.skipPrevious()
 
     fun seekToFraction(fraction: Float) {
-        _uiState.update { state ->
-            val targetMs = (state.currentTrack.durationMs * fraction.coerceIn(0f, 1f)).toLong()
-            val lyricIdx = state.lyrics.indexOfLast { it.timestampMs <= targetMs }.coerceAtLeast(0)
-            state.copy(playbackPositionMs = targetMs, activeLyricIndex = lyricIdx)
-        }
+        val track = _uiState.value.currentTrack ?: return
+        val targetMs = (track.durationMs * fraction.coerceIn(0f, 1f)).toLong()
+        playbackController.seekTo(targetMs)
     }
 
     fun seekToLyric(index: Int) {
-        _uiState.update { state ->
-            val line = state.lyrics.getOrNull(index) ?: return@update state
-            state.copy(
-                playbackPositionMs = line.timestampMs,
-                activeLyricIndex = index,
-                isPlaying = true
-            )
+        val line = _uiState.value.lyrics.getOrNull(index) ?: return
+        playbackController.seekTo(line.timestampMs)
+        if (!_uiState.value.isPlaying) {
+            playbackController.togglePlayPause()
         }
     }
+
+    fun retryPlayback() = playbackController.retryCurrent()
+
+    fun dismissPlaybackError() = playbackController.dismissError()
 
     fun toggleLyricsAutoFollow() {
         _uiState.update { it.copy(lyricsAutoFollow = !it.lyricsAutoFollow) }
     }
 
-    fun toggleShuffle() {
-        _uiState.update { it.copy(shuffleEnabled = !it.shuffleEnabled) }
-    }
+    fun toggleShuffle() = playbackController.toggleShuffle()
 
-    fun cycleRepeatMode() {
-        _uiState.update { state ->
-            val next = when (state.repeatMode) {
-                RepeatMode.OFF -> RepeatMode.ALL
-                RepeatMode.ALL -> RepeatMode.ONE
-                RepeatMode.ONE -> RepeatMode.OFF
-            }
-            state.copy(repeatMode = next)
-        }
-    }
+    fun cycleRepeatMode() = playbackController.cycleRepeatMode()
 
     fun toggleFavorite(trackId: String) {
+        val current = _uiState.value.tracks.firstOrNull { it.id == trackId } ?: return
+        val nextFav = !current.isFavorite
         _uiState.update { state ->
             state.copy(
                 tracks = state.tracks.map {
-                    if (it.id == trackId) it.copy(isFavorite = !it.isFavorite) else it
+                    if (it.id == trackId) it.copy(isFavorite = nextFav) else it
                 }
             )
+        }
+        viewModelScope.launch {
+            libraryRepository.toggleFavorite(trackId, nextFav)
         }
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
-        _uiState.update { state ->
-            val mutable = state.queueTrackIds.toMutableList()
-            if (fromIndex !in mutable.indices || toIndex !in mutable.indices) return@update state
-            val item = mutable.removeAt(fromIndex)
-            mutable.add(toIndex, item)
-            state.copy(queueTrackIds = mutable)
-        }
+        playbackController.moveQueueItem(fromIndex, toIndex)
     }
 
     fun removeFromQueue(trackId: String) {
-        _uiState.update { state ->
-            if (state.queueTrackIds.size <= 1) return@update state
-            val remaining = state.queueTrackIds.filterNot { it == trackId }
-            val nextCurrent = if (state.currentTrackId == trackId) remaining.first() else state.currentTrackId
-            state.copy(queueTrackIds = remaining, currentTrackId = nextCurrent)
-        }
+        playbackController.removeFromQueue(trackId)
     }
 
     fun clearQueueExceptCurrent() {
-        _uiState.update { state ->
-            state.copy(queueTrackIds = listOf(state.currentTrackId))
-        }
+        playbackController.clearUpcoming()
     }
 
     fun setSongSort(option: SongSortOption) {
@@ -254,11 +335,12 @@ class ChoomUiViewModel @Inject constructor(
     fun createPlaylist(name: String, description: String) {
         if (name.isBlank()) return
         _uiState.update { state ->
+            val seedTrack = state.currentTrackId.takeIf { it.isNotEmpty() }?.let { listOf(it) }.orEmpty()
             val newPlaylist = UiPlaylist(
                 id = "pl-${state.playlists.size + 1}",
                 name = name.trim(),
                 description = description.trim().ifEmpty { "Personal local playlist" },
-                trackIds = listOf(state.currentTrackId),
+                trackIds = seedTrack,
                 artworkSeed = (name.hashCode() and 0xFF) + 1
             )
             state.copy(playlists = listOf(newPlaylist) + state.playlists)
@@ -277,7 +359,8 @@ class ChoomUiViewModel @Inject constructor(
                     albumArtist = track.albumArtist,
                     trackNumber = track.trackNumber.toString(),
                     year = track.year.toString(),
-                    filePath = track.filePath
+                    filePath = track.filePath,
+                    writeToEmbeddedFile = false
                 ),
                 metadataWriteStatus = MetadataWriteStatus.Idle
             )
@@ -307,36 +390,110 @@ class ChoomUiViewModel @Inject constructor(
             }
             return
         }
-        _uiState.update { state ->
-            state.copy(
-                tracks = state.tracks.map { track ->
-                    if (track.id == draft.trackId) {
-                        track.copy(
-                            title = draft.title.trim(),
-                            artist = draft.artist.trim().ifEmpty { track.artist },
-                            album = draft.album.trim().ifEmpty { track.album },
-                            albumArtist = draft.albumArtist.trim().ifEmpty { track.albumArtist },
-                            trackNumber = draft.trackNumber.toIntOrNull() ?: track.trackNumber,
-                            year = draft.year.toIntOrNull() ?: track.year
-                        )
-                    } else track
-                },
-                metadataWriteStatus = MetadataWriteStatus.Verified
+        viewModelScope.launch {
+            libraryRepository.saveUserMetadataOverride(
+                trackId = draft.trackId,
+                title = draft.title.trim(),
+                artist = draft.artist.trim().ifEmpty { null },
+                album = draft.album.trim().ifEmpty { null },
+                albumArtist = draft.albumArtist.trim().ifEmpty { null },
+                trackNumber = draft.trackNumber.toIntOrNull(),
+                year = draft.year.toIntOrNull()
             )
+            _uiState.update { it.copy(metadataWriteStatus = MetadataWriteStatus.Verified) }
         }
     }
 
-    fun toggleScanSimulation() {
-        _uiState.update { state ->
-            val nextScanning = !state.scanStatus.isScanning
-            state.copy(
-                scanStatus = state.scanStatus.copy(
-                    isScanning = nextScanning,
-                    scannedCount = if (nextScanning) 940 else state.scanStatus.totalCount
-                )
-            )
+    fun toggleScan() {
+        if (_uiState.value.scanStatus.isScanning) {
+            libraryRepository.cancelScan()
+        } else {
+            libraryRepository.startFullScan()
         }
     }
+
+    private data class AppSnapshot(
+        val prefs: com.choom.app.core.datastore.AppPreferencesState,
+        val tracks: List<TrackWithPrimaryLocation>,
+        val sources: List<SourceWithCount>,
+        val scan: com.choom.app.library.LibraryScanState,
+        val playback: PlaybackSnapshot
+    )
+
+    private fun TrackWithPrimaryLocation.toUiTrack(fallbackIndex: Int): UiTrack {
+        val codec = AudioFormatSupport.deriveCodecLabel(mimeType, relativePath ?: primaryUri)
+        val sizeMb = if (fileSizeBytes > 0L) {
+            String.format(java.util.Locale.US, "%.1f MB", fileSizeBytes / (1024.0 * 1024.0))
+        } else {
+            "Unknown size"
+        }
+        return UiTrack(
+            id = id,
+            trackNumber = trackNumber ?: fallbackIndex,
+            title = title,
+            artist = artist ?: "Unknown artist",
+            album = album ?: "Unknown album",
+            albumArtist = albumArtist ?: artist ?: "Unknown artist",
+            year = year ?: 0,
+            durationMs = durationMs,
+            durationLabel = AudioFormatSupport.formatDuration(durationMs),
+            codecLabel = codec,
+            technicalDetail = "$codec · $sizeMb",
+            filePath = relativePath ?: primaryUri ?: "Unavailable path",
+            sourceLabel = sourceLabel ?: "Local source",
+            artworkSeed = abs((album ?: title).hashCode()) % 100 + 1,
+            isFavorite = isFavorite,
+            isUnavailable = availability != TrackAvailability.AVAILABLE
+        )
+    }
+
+    private fun SourceWithCount.toUiFolder(): UiStorageFolder = UiStorageFolder(
+        id = id,
+        name = label,
+        path = treeUri ?: "MediaStore shared audio",
+        sourceType = type,
+        availability = availability,
+        trackCount = trackCount,
+        note = when (availability) {
+            SourceAvailability.PERMISSION_REQUIRED -> "Grant audio storage permission to scan MediaStore."
+            SourceAvailability.REVOKED -> "Folder permission revoked. Tap Authorize folder to reconnect."
+            SourceAvailability.DETACHED -> "Storage detached. Playlists and history remain preserved."
+            SourceAvailability.AVAILABLE -> null
+        }
+    )
+
+    private fun deriveAlbums(tracks: List<UiTrack>): List<UiAlbum> =
+        tracks.groupBy { it.album }
+            .entries
+            .map { (albumName, albumTracks) ->
+                val totalMs = albumTracks.sumOf { it.durationMs }
+                val first = albumTracks.first()
+                UiAlbum(
+                    id = "alb-${abs(albumName.hashCode())}",
+                    title = albumName,
+                    artist = first.albumArtist,
+                    year = first.year,
+                    trackCount = albumTracks.size,
+                    totalDurationLabel = AudioFormatSupport.formatDuration(totalMs),
+                    artworkSeed = first.artworkSeed
+                )
+            }
+            .sortedBy { it.title }
+
+    private fun deriveArtists(tracks: List<UiTrack>): List<UiArtist> =
+        tracks.groupBy { it.artist }
+            .entries
+            .map { (artistName, artistTracks) ->
+                val albumCount = artistTracks.map { it.album }.distinct().size
+                UiArtist(
+                    id = "art-${abs(artistName.hashCode())}",
+                    name = artistName,
+                    albumCount = albumCount,
+                    trackCount = artistTracks.size,
+                    artworkSeed = artistTracks.first().artworkSeed
+                )
+            }
+            .sortedBy { it.name }
 }
 
 private object SampleCatalog {
@@ -438,40 +595,17 @@ private object SampleCatalog {
             filePath = "/storage/emulated/0/Music/Night Shift Logs/06 Substation Nine.m4a",
             sourceLabel = "Internal Music",
             artworkSeed = 66
-        ),
-        UiTrack(
-            id = "trk-7",
-            trackNumber = 7,
-            title = "Ferrite Hum (Archive)",
-            artist = "Kestrel & Tape",
-            album = "After Hours Transit",
-            albumArtist = "Kestrel & Tape",
-            year = 2024,
-            durationMs = 186_000L,
-            durationLabel = "03:06",
-            codecLabel = "FLAC",
-            technicalDetail = "FLAC · 24-bit / 96 kHz",
-            filePath = "/mnt/media_rw/usb_dac_drive/Ferrite Hum.flac",
-            sourceLabel = "USB Drive",
-            artworkSeed = 77,
-            isUnavailable = true
         )
     )
 
     val albums = listOf(
         UiAlbum("alb-1", "Analog Echoes", "Analog Youth", 2025, 11, "41:18", 11),
-        UiAlbum("alb-2", "After Hours Transit", "Kestrel & Tape", 2024, 9, "36:42", 22),
-        UiAlbum("alb-3", "Modular Studies", "Mira Solis", 2025, 8, "29:54", 33),
-        UiAlbum("alb-4", "Station Eleven", "Northbound Unit", 2023, 12, "48:10", 44),
-        UiAlbum("alb-5", "Night Shift Logs", "Hana Kuroda", 2026, 10, "38:05", 66)
+        UiAlbum("alb-2", "After Hours Transit", "Kestrel & Tape", 2024, 9, "36:42", 22)
     )
 
     val artists = listOf(
         UiArtist("art-1", "Analog Youth", 3, 28, 11),
-        UiArtist("art-2", "Kestrel & Tape", 2, 19, 22),
-        UiArtist("art-3", "Mira Solis", 2, 16, 33),
-        UiArtist("art-4", "Northbound Unit", 4, 41, 44),
-        UiArtist("art-5", "Hana Kuroda", 1, 10, 66)
+        UiArtist("art-2", "Kestrel & Tape", 2, 19, 22)
     )
 
     val playlists = listOf(
@@ -481,20 +615,6 @@ private object SampleCatalog {
             description = "Warm analog electronics and quiet breaks",
             trackIds = listOf("trk-1", "trk-3", "trk-6"),
             artworkSeed = 11
-        ),
-        UiPlaylist(
-            id = "pl-2",
-            name = "Lossless Reference",
-            description = "24-bit FLAC and uncompressed WAV checks",
-            trackIds = listOf("trk-1", "trk-3", "trk-5"),
-            artworkSeed = 55
-        ),
-        UiPlaylist(
-            id = "pl-3",
-            name = "Transit Mix",
-            description = "Offline commute rotation",
-            trackIds = listOf("trk-2", "trk-4"),
-            artworkSeed = 22
         )
     )
 
@@ -506,23 +626,6 @@ private object SampleCatalog {
             sourceType = SourceType.MEDIA_STORE,
             availability = SourceAvailability.AVAILABLE,
             trackCount = 914
-        ),
-        UiStorageFolder(
-            id = "src-sd",
-            name = "SanDisk SD Archive (SAF)",
-            path = "tree/3F1A-9C20:Music",
-            sourceType = SourceType.SAF_TREE,
-            availability = SourceAvailability.AVAILABLE,
-            trackCount = 514
-        ),
-        UiStorageFolder(
-            id = "src-usb",
-            name = "USB Flash Library (SAF)",
-            path = "tree/USB-DRIVE:Audio",
-            sourceType = SourceType.SAF_TREE,
-            availability = SourceAvailability.DETACHED,
-            trackCount = 48,
-            note = "Drive detached. Existing playlists and history remain preserved."
         )
     )
 

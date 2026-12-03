@@ -54,7 +54,7 @@ fun MetadataEditorScreen(
 ) {
     val tokens = ChoomTheme.tokens
     val draft = state.metadataDraft ?: return
-    val track = state.tracks.firstOrNull { it.id == draft.trackId } ?: state.currentTrack
+    val track = state.tracks.firstOrNull { it.id == draft.trackId } ?: state.currentTrack ?: return
     var showWriteConfirm by remember { mutableStateOf(false) }
 
     Column(

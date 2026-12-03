@@ -23,7 +23,8 @@ data class DiscoveredAudioItem(
     val mimeType: String?,
     val fileSizeBytes: Long,
     val lastModifiedMs: Long,
-    val contentFingerprint: String? = null
+    val contentFingerprint: String? = null,
+    val year: Int? = null
 )
 
 sealed interface SourceScanResult {

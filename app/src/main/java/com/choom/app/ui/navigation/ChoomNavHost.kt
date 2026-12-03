@@ -91,6 +91,7 @@ fun ChoomNavHost(
     onToggleRestoreQueue: (Boolean) -> Unit,
     onToggleArtworkAmbience: (Boolean) -> Unit,
     onToggleScan: () -> Unit,
+    onRetryPlayback: () -> Unit = {},
     navController: NavHostController = rememberNavController()
 ) {
     val tokens = ChoomTheme.tokens
@@ -114,20 +115,23 @@ fun ChoomNavHost(
         bottomBar = {
             if (showBottomChrome) {
                 Column(modifier = Modifier.background(tokens.colors.background)) {
-                    ChoomMiniPlayer(
-                        title = state.currentTrack.title,
-                        artist = state.currentTrack.artist,
-                        artworkSeed = state.currentTrack.artworkSeed,
-                        progress = state.playbackProgress,
-                        isPlaying = state.isPlaying,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onNext = onNextTrack,
-                        onOpenNowPlaying = {
-                            navController.navigate(ChoomRoute.NOW_PLAYING.route) {
-                                launchSingleTop = true
+                    val activeTrack = state.currentTrack
+                    if (activeTrack != null) {
+                        ChoomMiniPlayer(
+                            title = activeTrack.title,
+                            artist = activeTrack.artist,
+                            artworkSeed = activeTrack.artworkSeed,
+                            progress = state.playbackProgress,
+                            isPlaying = state.isPlaying,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onNext = onNextTrack,
+                            onOpenNowPlaying = {
+                                navController.navigate(ChoomRoute.NOW_PLAYING.route) {
+                                    launchSingleTop = true
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                     HorizontalDivider(
                         thickness = tokens.elevation.cardBorderWidth,
                         color = tokens.colors.border
@@ -297,7 +301,8 @@ fun ChoomNavHost(
                     onPrevious = onPreviousTrack,
                     onNext = onNextTrack,
                     onToggleShuffle = onToggleShuffle,
-                    onCycleRepeat = onCycleRepeat
+                    onCycleRepeat = onCycleRepeat,
+                    onRetryPlayback = onRetryPlayback
                 )
             }
 
