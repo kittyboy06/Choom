@@ -120,10 +120,10 @@ fun MetadataEditorScreen(
                         color = tokens.colors.textPrimary
                     )
                     Text(
-                        text = if (draft.writeToEmbeddedFile) {
-                            "Modifies audio file tags with read-back verification."
-                        } else {
-                            "Library-only override; original audio file remains untouched."
+                        text = when {
+                            !draft.embeddedWriteSupported -> draft.formatCapabilityNote
+                            draft.writeToEmbeddedFile -> "Writes ID3/Vorbis tags with backup and read-back verification."
+                            else -> "Library-only override; original audio file remains untouched."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = tokens.colors.textSecondary
@@ -131,6 +131,7 @@ fun MetadataEditorScreen(
                 }
                 Switch(
                     checked = draft.writeToEmbeddedFile,
+                    enabled = draft.embeddedWriteSupported,
                     onCheckedChange = { checked ->
                         onDraftChange { it.copy(writeToEmbeddedFile = checked) }
                     }
@@ -139,33 +140,63 @@ fun MetadataEditorScreen(
         }
 
         when (val status = state.metadataWriteStatus) {
+            is MetadataWriteStatus.Saving -> {
+                ChoomCard {
+                    Text(
+                        text = if (draft.writeToEmbeddedFile) {
+                            "Backing up audio file, writing tags, and running read-back verification..."
+                        } else {
+                            "Saving library metadata..."
+                        },
+                        style = ChoomMonoStyle,
+                        color = tokens.colors.textSecondary
+                    )
+                }
+            }
             is MetadataWriteStatus.Verified -> {
                 ChoomCard(borderColor = tokens.colors.success) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CheckCircle,
-                            contentDescription = null,
-                            tint = tokens.colors.success
-                        )
-                        Text(
-                            text = "Metadata saved and read-back verified.",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = tokens.colors.success
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space1)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CheckCircle,
+                                contentDescription = null,
+                                tint = tokens.colors.success
+                            )
+                            Text(
+                                text = if (status.embeddedFileWritten) {
+                                    "Embedded tags written and read-back verified."
+                                } else {
+                                    "Library metadata saved."
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.colors.success
+                            )
+                        }
+                        if (status.details.isNotEmpty()) {
+                            Text(
+                                text = status.details.joinToString(" · "),
+                                style = ChoomMonoStyle,
+                                color = tokens.colors.textSecondary
+                            )
+                        }
                     }
                 }
             }
             is MetadataWriteStatus.Failed -> {
+                val extra = buildString {
+                    append(status.message)
+                    if (status.originalFileIntact) append(" Original file remains intact.")
+                    if (!status.recoveryInstruction.isNullOrBlank()) {
+                        append(" ")
+                        append(status.recoveryInstruction)
+                    }
+                }
                 ChoomErrorBanner(
                     title = "Metadata write did not complete",
-                    message = if (status.originalFileIntact) {
-                        "${status.message} The original file remains intact."
-                    } else {
-                        status.message
-                    }
+                    message = extra
                 )
             }
             else -> Unit
@@ -202,6 +233,13 @@ fun MetadataEditorScreen(
                         value = draft.trackNumber,
                         onValueChange = { value -> onDraftChange { it.copy(trackNumber = value) } },
                         label = "Track #",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    ChoomTextField(
+                        value = draft.discNumber,
+                        onValueChange = { value -> onDraftChange { it.copy(discNumber = value) } },
+                        label = "Disc #",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )

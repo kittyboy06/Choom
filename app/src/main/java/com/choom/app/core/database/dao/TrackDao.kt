@@ -102,11 +102,15 @@ interface TrackDao {
     @Query("UPDATE tracks SET is_favorite = :isFavorite, updated_at = :updatedAt WHERE id = :trackId")
     suspend fun updateFavorite(trackId: String, isFavorite: Boolean, updatedAt: Long)
 
+    @Query("UPDATE tracks SET is_favorite = 0")
+    suspend fun clearAllFavorites()
+
     @Query(
         """
         UPDATE tracks
         SET title = :title, artist = :artist, album = :album, album_artist = :albumArtist,
-            track_number = :trackNumber, year = :year, is_user_edited = 1, updated_at = :updatedAt
+            track_number = :trackNumber, disc_number = :discNumber, year = :year,
+            is_user_edited = 1, updated_at = :updatedAt
         WHERE id = :trackId
         """
     )
@@ -117,6 +121,7 @@ interface TrackDao {
         album: String?,
         albumArtist: String?,
         trackNumber: Int?,
+        discNumber: Int?,
         year: Int?,
         updatedAt: Long
     )

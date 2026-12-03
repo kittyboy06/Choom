@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.choom.app.core.design.theme.ThemeId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -15,7 +16,13 @@ data class AppPreferencesState(
     val themeId: ThemeId = ThemeId.CYBERPUNK,
     val onboardingSeen: Boolean = false,
     val restoreQueueOnLaunch: Boolean = true,
-    val artworkAmbienceEnabled: Boolean = true
+    val artworkAmbienceEnabled: Boolean = true,
+    val audioEffectsBypass: Boolean = false,
+    val audioEffectsAutoRoute: Boolean = true,
+    val audioEffectsActiveProfileId: String = "speaker",
+    val audioEffectsSerializedProfiles: String = "",
+    val lastBackupLabel: String = "No backup exported yet",
+    val excludedFolderPatterns: Set<String> = emptySet()
 )
 
 @Singleton
@@ -27,7 +34,13 @@ class AppPreferences @Inject constructor(
             themeId = ThemeId.fromStorageId(prefs[KEY_THEME_ID]),
             onboardingSeen = prefs[KEY_ONBOARDING_SEEN] ?: false,
             restoreQueueOnLaunch = prefs[KEY_RESTORE_QUEUE_ON_LAUNCH] ?: true,
-            artworkAmbienceEnabled = prefs[KEY_ARTWORK_AMBIENCE] ?: true
+            artworkAmbienceEnabled = prefs[KEY_ARTWORK_AMBIENCE] ?: true,
+            audioEffectsBypass = prefs[KEY_EFFECTS_BYPASS] ?: false,
+            audioEffectsAutoRoute = prefs[KEY_EFFECTS_AUTO_ROUTE] ?: true,
+            audioEffectsActiveProfileId = prefs[KEY_EFFECTS_PROFILE_ID] ?: "speaker",
+            audioEffectsSerializedProfiles = prefs[KEY_EFFECTS_PROFILES] ?: "",
+            lastBackupLabel = prefs[KEY_LAST_BACKUP_LABEL] ?: "No backup exported yet",
+            excludedFolderPatterns = prefs[KEY_EXCLUDED_FOLDERS] ?: emptySet()
         )
     }
 
@@ -47,10 +60,40 @@ class AppPreferences @Inject constructor(
         dataStore.edit { it[KEY_ARTWORK_AMBIENCE] = enabled }
     }
 
+    suspend fun setAudioEffectsConfig(
+        bypass: Boolean,
+        autoRoute: Boolean,
+        activeProfileId: String,
+        serializedProfiles: String
+    ) {
+        dataStore.edit { prefs ->
+            prefs[KEY_EFFECTS_BYPASS] = bypass
+            prefs[KEY_EFFECTS_AUTO_ROUTE] = autoRoute
+            prefs[KEY_EFFECTS_PROFILE_ID] = activeProfileId
+            prefs[KEY_EFFECTS_PROFILES] = serializedProfiles
+        }
+    }
+
+    suspend fun setLastBackupLabel(label: String) {
+        dataStore.edit { it[KEY_LAST_BACKUP_LABEL] = label }
+    }
+
+    suspend fun setExcludedFolderPatterns(patterns: Set<String>) {
+        dataStore.edit { prefs ->
+            prefs[KEY_EXCLUDED_FOLDERS] = patterns.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        }
+    }
+
     companion object {
         private val KEY_THEME_ID = stringPreferencesKey("theme_id")
         private val KEY_ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
         private val KEY_RESTORE_QUEUE_ON_LAUNCH = booleanPreferencesKey("restore_queue_on_launch")
         private val KEY_ARTWORK_AMBIENCE = booleanPreferencesKey("artwork_ambience")
+        private val KEY_EFFECTS_BYPASS = booleanPreferencesKey("audio_effects_bypass")
+        private val KEY_EFFECTS_AUTO_ROUTE = booleanPreferencesKey("audio_effects_auto_route")
+        private val KEY_EFFECTS_PROFILE_ID = stringPreferencesKey("audio_effects_profile_id")
+        private val KEY_EFFECTS_PROFILES = stringPreferencesKey("audio_effects_profiles")
+        private val KEY_LAST_BACKUP_LABEL = stringPreferencesKey("last_backup_label")
+        private val KEY_EXCLUDED_FOLDERS = stringSetPreferencesKey("excluded_folder_patterns")
     }
 }

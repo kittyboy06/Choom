@@ -3,6 +3,9 @@ package com.choom.app.core.di
 import android.content.Context
 import androidx.room.Room
 import com.choom.app.core.database.ChoomDatabase
+import com.choom.app.core.database.dao.LyricsDao
+import com.choom.app.core.database.dao.PlayEventDao
+import com.choom.app.core.database.dao.PlaylistDao
 import com.choom.app.core.database.dao.QueueDao
 import com.choom.app.core.database.dao.SourceDao
 import com.choom.app.core.database.dao.TrackDao
@@ -26,7 +29,11 @@ object DatabaseModule {
         ChoomDatabase::class.java,
         ChoomDatabase.DATABASE_NAME
     )
-        .addMigrations(ChoomDatabase.MIGRATION_1_2, ChoomDatabase.MIGRATION_2_3)
+        .addMigrations(
+            ChoomDatabase.MIGRATION_1_2,
+            ChoomDatabase.MIGRATION_2_3,
+            ChoomDatabase.MIGRATION_3_4
+        )
         .build()
 
     @Provides
@@ -37,4 +44,13 @@ object DatabaseModule {
 
     @Provides
     fun provideQueueDao(database: ChoomDatabase): QueueDao = database.queueDao()
+
+    @Provides
+    fun providePlaylistDao(database: ChoomDatabase): PlaylistDao = database.playlistDao()
+
+    @Provides
+    fun providePlayEventDao(database: ChoomDatabase): PlayEventDao = database.playEventDao()
+
+    @Provides
+    fun provideLyricsDao(database: ChoomDatabase): LyricsDao = database.lyricsDao()
 }

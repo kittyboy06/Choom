@@ -17,7 +17,7 @@ class ChoomDatabaseMigrationTest {
     )
 
     @Test
-    fun createV1AndMigrateToV3PreservesTracksAndCreatesQueueSnapshot() {
+    fun createV1AndMigrateToV4PreservesTracksAndCreatesPersonalOrgTables() {
         helper.createDatabase("choom-migration-test.db", 1).use { db ->
             db.execSQL(
                 """
@@ -36,10 +36,11 @@ class ChoomDatabaseMigrationTest {
 
         helper.runMigrationsAndValidate(
             "choom-migration-test.db",
-            3,
+            4,
             true,
             ChoomDatabase.MIGRATION_1_2,
-            ChoomDatabase.MIGRATION_2_3
+            ChoomDatabase.MIGRATION_2_3,
+            ChoomDatabase.MIGRATION_3_4
         ).use { migratedDb ->
             migratedDb.query("SELECT id, title, is_user_edited, is_favorite FROM tracks WHERE id = 'trk-v1'").use { cursor ->
                 assert(cursor.moveToFirst())
@@ -48,6 +49,10 @@ class ChoomDatabaseMigrationTest {
                 assert(cursor.getInt(3) == 0)
             }
             migratedDb.query("SELECT COUNT(*) FROM queue_snapshot").close()
+            migratedDb.query("SELECT COUNT(*) FROM playlists").close()
+            migratedDb.query("SELECT COUNT(*) FROM playlist_tracks").close()
+            migratedDb.query("SELECT COUNT(*) FROM play_events").close()
+            migratedDb.query("SELECT COUNT(*) FROM lyrics").close()
         }
     }
 }

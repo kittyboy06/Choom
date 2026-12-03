@@ -48,4 +48,11 @@ object PlaybackPolicy {
 
         return "Phone Speaker"
     }
+
+    fun resolveProfileRouteId(outputRouteLabel: String): String = when {
+        outputRouteLabel.contains("Bluetooth", ignoreCase = true) -> "bluetooth"
+        outputRouteLabel.contains("USB", ignoreCase = true) -> "usb"
+        outputRouteLabel.contains("Headphone", ignoreCase = true) -> "headphones"
+        else -> "speaker"
+    }
 }

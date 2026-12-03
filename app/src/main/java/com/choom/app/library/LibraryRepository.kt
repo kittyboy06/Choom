@@ -163,7 +163,8 @@ class LibraryRepository @Inject constructor(
         album: String?,
         albumArtist: String?,
         trackNumber: Int?,
-        year: Int?
+        year: Int?,
+        discNumber: Int? = null
     ) {
         withContext(ioDispatcher) {
             trackDao.updateUserEditedMetadata(
@@ -173,6 +174,7 @@ class LibraryRepository @Inject constructor(
                 album = album,
                 albumArtist = albumArtist,
                 trackNumber = trackNumber,
+                discNumber = discNumber,
                 year = year,
                 updatedAt = System.currentTimeMillis()
             )

@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -36,12 +39,15 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.choom.app.core.design.components.ChoomButton
 import com.choom.app.core.design.components.ChoomButtonVariant
 import com.choom.app.core.design.components.ChoomCard
 import com.choom.app.core.design.components.ChoomConfirmDialog
+import com.choom.app.core.design.components.ChoomFilterChip
 import com.choom.app.core.design.components.ChoomScanProgressCard
 import com.choom.app.core.design.components.ChoomTagBadge
+import com.choom.app.core.design.components.ChoomTextField
 import com.choom.app.core.design.components.choomHardShadow
 import com.choom.app.core.design.theme.ChoomMonoStyle
 import com.choom.app.core.design.theme.ChoomSpacing
@@ -60,11 +66,17 @@ fun SettingsScreen(
     onToggleScan: () -> Unit,
     onRequestAudioPermission: () -> Unit,
     onAddFolderClick: () -> Unit,
+    onClearHistory: () -> Unit = {},
+    onOpenAudioEffects: () -> Unit = {},
+    onOpenStats: () -> Unit = {},
+    onOpenBackupRestore: () -> Unit = {},
+    onAddExcludedFolder: (String) -> Unit = {},
+    onRemoveExcludedFolder: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = ChoomTheme.tokens
-    var showRestoreConfirm by remember { mutableStateOf(false) }
-    var backupNotice by remember { mutableStateOf<String?>(null) }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
+    var showExcludeDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -160,6 +172,49 @@ fun SettingsScreen(
                         Text("Grant MediaStore audio permission")
                     }
                 }
+
+                ChoomCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Excluded MediaStore folders",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.colors.textPrimary
+                            )
+                            Text(
+                                text = if (state.excludedFolderPatterns.isEmpty()) {
+                                    "Skip ringtones, voice notes, or messaging folders by path name."
+                                } else {
+                                    "Tap an exclusion chip to remove it and rescan."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.colors.textSecondary
+                            )
+                        }
+                        ChoomButton(
+                            onClick = { showExcludeDialog = true },
+                            variant = ChoomButtonVariant.OUTLINED
+                        ) {
+                            Text("Exclude")
+                        }
+                    }
+                    if (state.excludedFolderPatterns.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(ChoomSpacing.space2))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)) {
+                            items(state.excludedFolderPatterns.toList().sorted()) { pattern ->
+                                ChoomFilterChip(
+                                    label = "✕ $pattern",
+                                    selected = true,
+                                    onClick = { onRemoveExcludedFolder(pattern) }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -185,6 +240,62 @@ fun SettingsScreen(
                     checked = state.artworkAmbienceEnabled,
                     onCheckedChange = onToggleArtworkAmbience
                 )
+                Spacer(modifier = Modifier.height(ChoomSpacing.space3))
+                ChoomButton(
+                    onClick = onOpenAudioEffects,
+                    variant = ChoomButtonVariant.OUTLINED,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val activeProfileName = state.audioEffects.profiles
+                        .firstOrNull { it.id == state.audioEffects.activeProfileId }
+                        ?.name ?: "Speaker"
+                    val eqSummary = if (state.audioEffects.bypassEnabled) "Bypassed" else activeProfileName
+                    Text("Audio effects & EQ ($eqSummary)")
+                }
+            }
+        }
+
+        // Listening statistics & history
+        item {
+            ChoomCard {
+                Text(
+                    text = "Listening statistics",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = tokens.colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(ChoomSpacing.space1))
+                Text(
+                    text = "Tracked locally on device. Skips under 5 seconds are excluded.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.colors.textSecondary
+                )
+                Spacer(modifier = Modifier.height(ChoomSpacing.space2))
+                val totalMinutes = (state.totalListeningMs / 60_000L).coerceAtLeast(0L)
+                Text(
+                    text = "$totalMinutes min listened · ${state.topPlayedCount} played tracks · ${state.completedPlaysCount} completed",
+                    style = ChoomMonoStyle,
+                    color = if (tokens.isDark) tokens.colors.actionPrimary else tokens.colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(ChoomSpacing.space3))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+                ) {
+                    ChoomButton(
+                        onClick = onOpenStats,
+                        variant = ChoomButtonVariant.SECONDARY,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("View full stats")
+                    }
+                    ChoomButton(
+                        onClick = { showClearHistoryConfirm = true },
+                        variant = ChoomButtonVariant.OUTLINED,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Clear history")
+                    }
+                }
             }
         }
 
@@ -198,7 +309,7 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(ChoomSpacing.space1))
                 Text(
-                    text = "Exports playlists, favorites, history, and settings locally without copying audio files.",
+                    text = "Exports selectable playlists, favorites, lyrics, history, queue, and settings via SAF without copying audio files.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.colors.textSecondary
                 )
@@ -208,51 +319,83 @@ fun SettingsScreen(
                     style = ChoomMonoStyle,
                     color = tokens.colors.textSubtle
                 )
-                if (backupNotice != null) {
-                    Spacer(modifier = Modifier.height(ChoomSpacing.space2))
-                    Text(
-                        text = backupNotice!!,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.colors.success
-                    )
-                }
                 Spacer(modifier = Modifier.height(ChoomSpacing.space3))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+                ChoomButton(
+                    onClick = onOpenBackupRestore,
+                    variant = ChoomButtonVariant.SECONDARY,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    ChoomButton(
-                        onClick = {
-                            backupNotice = "Export preview ready (playlists, favorites, preferences)."
-                        },
-                        variant = ChoomButtonVariant.OUTLINED,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Export backup")
-                    }
-                    ChoomButton(
-                        onClick = { showRestoreConfirm = true },
-                        variant = ChoomButtonVariant.SECONDARY,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Restore")
-                    }
+                    Text("Manage backup & restore")
                 }
             }
         }
     }
 
-    if (showRestoreConfirm) {
+    if (showClearHistoryConfirm) {
         ChoomConfirmDialog(
-            title = "Restore local backup?",
-            body = "Restoring merges playlists and preferences from your selected backup file without overwriting existing audio tracks.",
-            confirmLabel = "Preview restore",
+            title = "Clear listening history?",
+            body = "Play counts, recent playback order, and listening duration stats will be reset to zero. Your library and playlists remain intact.",
+            confirmLabel = "Clear history",
+            isDestructive = true,
             onConfirm = {
-                backupNotice = "Restore preview verified: 3 playlists, 2 preferences ready."
-                showRestoreConfirm = false
+                onClearHistory()
+                showClearHistoryConfirm = false
             },
-            onDismiss = { showRestoreConfirm = false }
+            onDismiss = { showClearHistoryConfirm = false }
         )
+    }
+
+    if (showExcludeDialog) {
+        var pattern by remember { mutableStateOf("") }
+        Dialog(onDismissRequest = { showExcludeDialog = false }) {
+            ChoomCard(
+                emphasized = true,
+                backgroundColor = tokens.colors.surfaceRaised,
+                cornerRadius = tokens.shapes.dialogRadius
+            ) {
+                Text(
+                    text = "Exclude MediaStore folder",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = tokens.colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(ChoomSpacing.space2))
+                Text(
+                    text = "Tracks whose MediaStore path contains this text (case-insensitive) will be skipped during scans.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.colors.textSecondary
+                )
+                Spacer(modifier = Modifier.height(ChoomSpacing.space3))
+                ChoomTextField(
+                    value = pattern,
+                    onValueChange = { pattern = it },
+                    label = "Folder name or path fragment",
+                    placeholder = "WhatsApp Audio"
+                )
+                Spacer(modifier = Modifier.height(ChoomSpacing.space4))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+                ) {
+                    ChoomButton(
+                        onClick = { showExcludeDialog = false },
+                        variant = ChoomButtonVariant.OUTLINED,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel")
+                    }
+                    ChoomButton(
+                        onClick = {
+                            onAddExcludedFolder(pattern)
+                            showExcludeDialog = false
+                        },
+                        enabled = pattern.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Exclude & scan")
+                    }
+                }
+            }
+        }
     }
 }
 

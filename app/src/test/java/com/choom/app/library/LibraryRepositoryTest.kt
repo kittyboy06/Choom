@@ -19,6 +19,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -42,7 +43,14 @@ class LibraryRepositoryTest {
             .build()
         val dispatcher = UnconfinedTestDispatcher()
         val permissionHelper = StoragePermissionHelper()
-        val mediaStoreSource = MediaStoreAudioSource(context, permissionHelper, dispatcher)
+        val dsFile = java.io.File(context.filesDir, "lib_test_${System.nanoTime()}.preferences_pb").apply {
+            parentFile?.mkdirs()
+            delete()
+        }
+        val prefs = com.choom.app.core.datastore.AppPreferences(
+            androidx.datastore.preferences.core.PreferenceDataStoreFactory.create { dsFile }
+        )
+        val mediaStoreSource = MediaStoreAudioSource(context, permissionHelper, prefs, dispatcher)
         val extractor = SafAudioMetadataExtractor(context)
         repository = LibraryRepository(
             context = context,
@@ -199,5 +207,14 @@ class LibraryRepositoryTest {
         assertEquals(TrackAvailability.AVAILABLE, restoredTrack.availability)
         assertEquals(trackId, restoredTrack.id)
         assertTrue(restoredTrack.isFavorite)
+    }
+
+    @Test
+    fun `folder exclusion rules match relative paths case-insensitively`() {
+        val exclusions = setOf("WhatsApp Audio", "Recordings/")
+        assertTrue(MediaStoreAudioSource.isPathExcluded("Music/WhatsApp Audio/msg.mp3", exclusions))
+        assertTrue(MediaStoreAudioSource.isPathExcluded("Recordings/note.m4a", exclusions))
+        assertFalse(MediaStoreAudioSource.isPathExcluded("Music/Analog Youth/track.flac", exclusions))
+        assertFalse(MediaStoreAudioSource.isPathExcluded(null, exclusions))
     }
 }

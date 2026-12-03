@@ -64,7 +64,13 @@ fun HomeScreen(
 ) {
     val tokens = ChoomTheme.tokens
     val featuredAlbum = state.albums.firstOrNull()
-    val recentTracks = state.tracks.take(5)
+    val recentTracks = if (state.recentTrackIds.isNotEmpty()) {
+        val byId = state.tracks.associateBy { it.id }
+        val ordered = state.recentTrackIds.mapNotNull { byId[it] }
+        (ordered + state.tracks.filterNot { it.id in state.recentTrackIds }).take(5)
+    } else {
+        state.tracks.take(5)
+    }
 
     LazyColumn(
         modifier = modifier
@@ -139,6 +145,7 @@ fun HomeScreen(
                     ) {
                         ChoomArtwork(
                             seed = featuredAlbum.artworkSeed,
+                            artworkUri = featuredAlbum.artworkUri,
                             contentDescription = "${featuredAlbum.title} cover art",
                             emphasized = true,
                             showAmbientBackdrop = state.artworkAmbienceEnabled,
@@ -224,6 +231,7 @@ fun HomeScreen(
                     durationFormatted = track.durationLabel,
                     codecLabel = track.codecLabel,
                     artworkSeed = track.artworkSeed,
+                    artworkUri = track.artworkUri,
                     isPlaying = track.id == state.currentTrackId && state.isPlaying,
                     isUnavailable = track.isUnavailable,
                     onClick = { onPlayTrack(track.id) },

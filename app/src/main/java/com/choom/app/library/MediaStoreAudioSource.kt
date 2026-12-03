@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.os.Build
 import android.provider.MediaStore
+import com.choom.app.core.datastore.AppPreferences
 import com.choom.app.core.di.IoDispatcher
 import com.choom.app.core.model.SourceAvailability
 import com.choom.app.core.model.SourceType
@@ -16,6 +17,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import javax.inject.Inject
@@ -26,6 +28,7 @@ import kotlin.coroutines.coroutineContext
 class MediaStoreAudioSource @Inject constructor(
     @ApplicationContext private val context: Context,
     private val permissionHelper: StoragePermissionHelper,
+    private val appPreferences: AppPreferences,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : StorageSource {
 
@@ -52,6 +55,10 @@ class MediaStoreAudioSource @Inject constructor(
             )
             return@flow
         }
+
+        val excludedPatterns = runCatching {
+            appPreferences.state.first().excludedFolderPatterns
+        }.getOrDefault(emptySet())
 
         val items = mutableListOf<DiscoveredAudioItem>()
         var errorCount = 0
@@ -118,6 +125,9 @@ class MediaStoreAudioSource @Inject constructor(
                         val discNumber = if (rawTrack >= 1000) rawTrack / 1000 else null
                         val trackNumber = if (rawTrack > 0) rawTrack % 1000 else null
                         val relPath = cursor.stringOrNull(relPathCol)?.let { "$it$displayName" }
+                        if (isPathExcluded(relPath, excludedPatterns)) {
+                            return@runCatching null
+                        }
                         val uri = ContentUris.withAppendedId(
                             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                             id
@@ -202,5 +212,14 @@ class MediaStoreAudioSource @Inject constructor(
 
     companion object {
         const val MEDIA_STORE_SOURCE_ID = "mediastore"
+
+        fun isPathExcluded(relativePath: String?, excludedPatterns: Set<String>): Boolean {
+            if (relativePath.isNullOrBlank() || excludedPatterns.isEmpty()) return false
+            val normPath = relativePath.replace('\\', '/').lowercase()
+            return excludedPatterns.any { rawPattern ->
+                val p = rawPattern.trim().replace('\\', '/').lowercase()
+                p.isNotEmpty() && normPath.contains(p)
+            }
+        }
     }
 }

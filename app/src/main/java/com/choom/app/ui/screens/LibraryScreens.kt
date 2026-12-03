@@ -20,9 +20,18 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.SdStorage
+import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,8 +53,10 @@ import com.choom.app.core.design.components.ChoomArtwork
 import com.choom.app.core.design.components.ChoomButton
 import com.choom.app.core.design.components.ChoomButtonVariant
 import com.choom.app.core.design.components.ChoomCard
+import com.choom.app.core.design.components.ChoomConfirmDialog
 import com.choom.app.core.design.components.ChoomEmptyStateCard
 import com.choom.app.core.design.components.ChoomFilterChip
+import com.choom.app.core.design.components.ChoomIconButton
 import com.choom.app.core.design.components.ChoomTagBadge
 import com.choom.app.core.design.components.ChoomTextField
 import com.choom.app.core.design.components.ChoomTrackRow
@@ -54,6 +66,10 @@ import com.choom.app.core.design.theme.ChoomTheme
 import com.choom.app.core.model.SourceAvailability
 import com.choom.app.core.model.SourceType
 import com.choom.app.ui.model.SongSortOption
+import com.choom.app.ui.model.UiAlbum
+import com.choom.app.ui.model.UiArtist
+import com.choom.app.ui.model.UiPlaylist
+import com.choom.app.ui.model.UiStorageFolder
 import com.choom.app.ui.state.ChoomAppUiState
 
 enum class LibrarySection(val label: String) {
@@ -62,6 +78,13 @@ enum class LibrarySection(val label: String) {
     ARTISTS("Artists"),
     PLAYLISTS("Playlists"),
     FOLDERS("Folders")
+}
+
+private enum class DetailKind {
+    NONE,
+    ALBUM,
+    ARTIST,
+    PLAYLIST
 }
 
 @Composable
@@ -74,10 +97,80 @@ fun LibraryHubScreen(
     onSortChange: (SongSortOption) -> Unit,
     onToggleFavorites: () -> Unit,
     onCreatePlaylist: (String, String) -> Unit,
+    onPlayPlaylist: (String, Boolean) -> Unit = { _, _ -> },
+    onDeletePlaylist: (String) -> Unit = {},
     onAddFolderClick: () -> Unit,
+    onPlayAlbum: (String, Boolean) -> Unit = { _, _ -> },
+    onPlayArtist: (String, Boolean) -> Unit = { _, _ -> },
+    onRenamePlaylist: (String, String, String) -> Unit = { _, _, _ -> },
+    onRemovePlaylistEntry: (String, String) -> Unit = { _, _ -> },
+    onMovePlaylistEntry: (String, Int, Int) -> Unit = { _, _, _ -> },
+    onAppendPlaylist: (String) -> Unit = {},
+    onRemoveFolderSource: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = ChoomTheme.tokens
+    var detailKind by rememberSaveable { mutableStateOf(DetailKind.NONE) }
+    var detailKey by rememberSaveable { mutableStateOf("") }
+
+    if (detailKind != DetailKind.NONE && detailKey.isNotEmpty()) {
+        when (detailKind) {
+            DetailKind.ALBUM -> {
+                val album = state.albums.firstOrNull { it.title == detailKey }
+                if (album != null) {
+                    AlbumDetailView(
+                        state = state,
+                        album = album,
+                        onBack = { detailKind = DetailKind.NONE },
+                        onPlayAlbum = { shuffle -> onPlayAlbum(album.title, shuffle) },
+                        onPlayTrack = onPlayTrack,
+                        onOpenTrackDetails = onOpenTrackDetails,
+                        modifier = modifier
+                    )
+                    return
+                }
+            }
+            DetailKind.ARTIST -> {
+                val artist = state.artists.firstOrNull { it.name == detailKey }
+                if (artist != null) {
+                    ArtistDetailView(
+                        state = state,
+                        artist = artist,
+                        onBack = { detailKind = DetailKind.NONE },
+                        onPlayArtist = { shuffle -> onPlayArtist(artist.name, shuffle) },
+                        onOpenAlbum = { albumTitle ->
+                            detailKind = DetailKind.ALBUM
+                            detailKey = albumTitle
+                        },
+                        onPlayTrack = onPlayTrack,
+                        onOpenTrackDetails = onOpenTrackDetails,
+                        modifier = modifier
+                    )
+                    return
+                }
+            }
+            DetailKind.PLAYLIST -> {
+                val playlist = state.playlists.firstOrNull { it.id == detailKey }
+                if (playlist != null) {
+                    PlaylistDetailView(
+                        state = state,
+                        playlist = playlist,
+                        onBack = { detailKind = DetailKind.NONE },
+                        onPlayPlaylist = { shuffle -> onPlayPlaylist(playlist.id, shuffle) },
+                        onRenamePlaylist = { name, desc -> onRenamePlaylist(playlist.id, name, desc) },
+                        onRemoveEntry = { entryId -> onRemovePlaylistEntry(playlist.id, entryId) },
+                        onMoveEntry = { from, to -> onMovePlaylistEntry(playlist.id, from, to) },
+                        onAppendToQueue = { onAppendPlaylist(playlist.id) },
+                        onPlayTrack = onPlayTrack,
+                        onOpenTrackDetails = onOpenTrackDetails,
+                        modifier = modifier
+                    )
+                    return
+                }
+            }
+            DetailKind.NONE -> Unit
+        }
+    }
 
     Column(
         modifier = modifier
@@ -101,7 +194,10 @@ fun LibraryHubScreen(
                     ChoomFilterChip(
                         label = section.label,
                         selected = section == selectedSection,
-                        onClick = { onSelectSection(section) }
+                        onClick = {
+                            detailKind = DetailKind.NONE
+                            onSelectSection(section)
+                        }
                     )
                 }
             }
@@ -118,28 +214,448 @@ fun LibraryHubScreen(
             LibrarySection.ALBUMS -> AlbumsContent(
                 state = state,
                 onAlbumClick = { album ->
-                    val firstTrack = state.tracks.firstOrNull { it.album == album.title }
-                    if (firstTrack != null) onPlayTrack(firstTrack.id)
+                    detailKey = album.title
+                    detailKind = DetailKind.ALBUM
                 }
             )
             LibrarySection.ARTISTS -> ArtistsContent(
                 state = state,
                 onArtistClick = { artist ->
-                    val firstTrack = state.tracks.firstOrNull { it.artist == artist.name }
-                    if (firstTrack != null) onPlayTrack(firstTrack.id)
+                    detailKey = artist.name
+                    detailKind = DetailKind.ARTIST
                 }
             )
             LibrarySection.PLAYLISTS -> PlaylistsContent(
                 state = state,
-                onPlayPlaylist = { playlist ->
-                    playlist.trackIds.firstOrNull()?.let(onPlayTrack)
+                onOpenPlaylist = { playlist ->
+                    detailKey = playlist.id
+                    detailKind = DetailKind.PLAYLIST
                 },
-                onCreatePlaylist = onCreatePlaylist
+                onPlayPlaylist = { playlist, shuffle ->
+                    onPlayPlaylist(playlist.id, shuffle)
+                },
+                onCreatePlaylist = onCreatePlaylist,
+                onDeletePlaylist = onDeletePlaylist
             )
             LibrarySection.FOLDERS -> FoldersContent(
                 state = state,
-                onAddFolderClick = onAddFolderClick
+                onAddFolderClick = onAddFolderClick,
+                onRemoveFolderSource = onRemoveFolderSource
             )
+        }
+    }
+}
+
+@Composable
+private fun AlbumDetailView(
+    state: ChoomAppUiState,
+    album: UiAlbum,
+    onBack: () -> Unit,
+    onPlayAlbum: (Boolean) -> Unit,
+    onPlayTrack: (String) -> Unit,
+    onOpenTrackDetails: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = ChoomTheme.tokens
+    val albumTracks = remember(state.tracks, album.title) {
+        state.tracks.filter { it.album == album.title }.sortedBy { it.trackNumber }
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(tokens.colors.background),
+        contentPadding = PaddingValues(start = ChoomSpacing.space4, end = ChoomSpacing.space4, top = ChoomSpacing.space3, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)
+            ) {
+                ChoomIconButton(onClick = onBack, outlined = tokens.elevation.usesHardShadow) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to albums")
+                }
+                Text(
+                    text = album.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = tokens.colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).semantics { heading() }
+                )
+            }
+        }
+        item {
+            ChoomCard(emphasized = true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space4),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ChoomArtwork(
+                        seed = album.artworkSeed,
+                        artworkUri = album.artworkUri,
+                        contentDescription = "${album.title} cover",
+                        emphasized = true,
+                        modifier = Modifier.size(100.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space1)
+                    ) {
+                        Text(album.artist, style = MaterialTheme.typography.titleMedium, color = tokens.colors.textPrimary)
+                        Text(
+                            text = buildString {
+                                if (album.year > 0) append("${album.year} · ")
+                                append("${albumTracks.size} tracks · ${album.totalDurationLabel}")
+                            },
+                            style = ChoomMonoStyle,
+                            color = tokens.colors.textSecondary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(ChoomSpacing.space3))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+                ) {
+                    ChoomButton(onClick = { onPlayAlbum(false) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                        Text("Play all")
+                    }
+                    ChoomButton(
+                        onClick = { onPlayAlbum(true) },
+                        variant = ChoomButtonVariant.OUTLINED,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.Shuffle, contentDescription = null)
+                        Text("Shuffle")
+                    }
+                }
+            }
+        }
+        itemsIndexed(albumTracks, key = { _, t -> t.id }) { idx, track ->
+            ChoomTrackRow(
+                index = track.trackNumber.takeIf { it > 0 } ?: (idx + 1),
+                title = track.title,
+                artist = track.artist,
+                durationFormatted = track.durationLabel,
+                codecLabel = track.codecLabel,
+                artworkSeed = track.artworkSeed,
+                artworkUri = track.artworkUri,
+                isPlaying = track.id == state.currentTrackId && state.isPlaying,
+                isUnavailable = track.isUnavailable,
+                onClick = { onPlayTrack(track.id) },
+                onMoreClick = { onOpenTrackDetails(track.id) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtistDetailView(
+    state: ChoomAppUiState,
+    artist: UiArtist,
+    onBack: () -> Unit,
+    onPlayArtist: (Boolean) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onPlayTrack: (String) -> Unit,
+    onOpenTrackDetails: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = ChoomTheme.tokens
+    val artistTracks = remember(state.tracks, artist.name) {
+        state.tracks.filter { it.artist == artist.name }
+    }
+    val artistAlbums = remember(state.albums, artistTracks) {
+        val albumNames = artistTracks.map { it.album }.toSet()
+        state.albums.filter { it.title in albumNames }
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(tokens.colors.background),
+        contentPadding = PaddingValues(start = ChoomSpacing.space4, end = ChoomSpacing.space4, top = ChoomSpacing.space3, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)
+            ) {
+                ChoomIconButton(onClick = onBack, outlined = tokens.elevation.usesHardShadow) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to artists")
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = artist.name,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = tokens.colors.textPrimary,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = "${artistAlbums.size} albums · ${artistTracks.size} tracks",
+                        style = ChoomMonoStyle,
+                        color = tokens.colors.textSecondary
+                    )
+                }
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+            ) {
+                ChoomButton(onClick = { onPlayArtist(false) }, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                    Text("Play all")
+                }
+                ChoomButton(
+                    onClick = { onPlayArtist(true) },
+                    variant = ChoomButtonVariant.OUTLINED,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Outlined.Shuffle, contentDescription = null)
+                    Text("Shuffle")
+                }
+            }
+        }
+        if (artistAlbums.isNotEmpty()) {
+            item {
+                Text("Albums", style = MaterialTheme.typography.titleMedium, color = tokens.colors.textSecondary)
+                Spacer(modifier = Modifier.height(ChoomSpacing.space2))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)) {
+                    items(artistAlbums, key = { it.id }) { album ->
+                        ChoomCard(onClick = { onOpenAlbum(album.title) }, modifier = Modifier.size(width = 160.dp, height = 210.dp)) {
+                            ChoomArtwork(
+                                seed = album.artworkSeed,
+                                artworkUri = album.artworkUri,
+                                contentDescription = album.title,
+                                modifier = Modifier.fillMaxWidth().aspectRatio(1f)
+                            )
+                            Spacer(modifier = Modifier.height(ChoomSpacing.space2))
+                            Text(
+                                text = album.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = tokens.colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Text("Tracks", style = MaterialTheme.typography.titleMedium, color = tokens.colors.textSecondary)
+        }
+        itemsIndexed(artistTracks, key = { _, t -> t.id }) { idx, track ->
+            ChoomTrackRow(
+                index = idx + 1,
+                title = track.title,
+                artist = track.album,
+                durationFormatted = track.durationLabel,
+                codecLabel = track.codecLabel,
+                artworkSeed = track.artworkSeed,
+                artworkUri = track.artworkUri,
+                isPlaying = track.id == state.currentTrackId && state.isPlaying,
+                isUnavailable = track.isUnavailable,
+                onClick = { onPlayTrack(track.id) },
+                onMoreClick = { onOpenTrackDetails(track.id) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistDetailView(
+    state: ChoomAppUiState,
+    playlist: UiPlaylist,
+    onBack: () -> Unit,
+    onPlayPlaylist: (Boolean) -> Unit,
+    onRenamePlaylist: (String, String) -> Unit,
+    onRemoveEntry: (String) -> Unit,
+    onMoveEntry: (Int, Int) -> Unit,
+    onAppendToQueue: () -> Unit,
+    onPlayTrack: (String) -> Unit,
+    onOpenTrackDetails: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = ChoomTheme.tokens
+    var showRenameDialog by remember { mutableStateOf(false) }
+    val tracksById = remember(state.tracks) { state.tracks.associateBy { it.id } }
+    val resolvedEntries = remember(playlist.entryIds, playlist.trackIds, tracksById) {
+        if (playlist.entryIds.isNotEmpty()) {
+            playlist.entryIds.mapNotNull { (entryId, trackId) ->
+                tracksById[trackId]?.let { entryId to it }
+            }
+        } else {
+            playlist.trackIds.mapIndexedNotNull { idx, tid ->
+                tracksById[tid]?.let { "row-$idx-$tid" to it }
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(tokens.colors.background),
+        contentPadding = PaddingValues(start = ChoomSpacing.space4, end = ChoomSpacing.space4, top = ChoomSpacing.space3, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)
+            ) {
+                ChoomIconButton(onClick = onBack, outlined = tokens.elevation.usesHardShadow) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to playlists")
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = playlist.name,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = tokens.colors.textPrimary,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = "${playlist.trackIds.size} tracks · ${playlist.description}",
+                        style = ChoomMonoStyle,
+                        color = tokens.colors.textSecondary
+                    )
+                }
+                ChoomIconButton(onClick = { showRenameDialog = true }, outlined = tokens.elevation.usesHardShadow) {
+                    Icon(Icons.Outlined.Edit, contentDescription = "Rename playlist")
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+                ) {
+                    ChoomButton(
+                        onClick = { onPlayPlaylist(false) },
+                        enabled = resolvedEntries.isNotEmpty(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                        Text("Play all")
+                    }
+                    ChoomButton(
+                        onClick = { onPlayPlaylist(true) },
+                        enabled = resolvedEntries.isNotEmpty(),
+                        variant = ChoomButtonVariant.OUTLINED,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.Shuffle, contentDescription = null)
+                        Text("Shuffle")
+                    }
+                }
+                ChoomButton(
+                    onClick = onAppendToQueue,
+                    enabled = resolvedEntries.isNotEmpty(),
+                    variant = ChoomButtonVariant.SECONDARY,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.PlaylistPlay, contentDescription = null)
+                    Text("Append playlist to queue")
+                }
+            }
+        }
+        if (resolvedEntries.isEmpty()) {
+            item {
+                ChoomEmptyStateCard(
+                    title = "Playlist is empty",
+                    description = "Use the track action menu (three dots) on any song to add tracks to this playlist."
+                )
+            }
+        } else {
+            itemsIndexed(resolvedEntries, key = { _, pair -> pair.first }) { idx, (entryId, track) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ChoomTrackRow(
+                        index = idx + 1,
+                        title = track.title,
+                        artist = track.artist,
+                        durationFormatted = track.durationLabel,
+                        codecLabel = track.codecLabel,
+                        artworkSeed = track.artworkSeed,
+                        artworkUri = track.artworkUri,
+                        isPlaying = track.id == state.currentTrackId && state.isPlaying,
+                        isUnavailable = track.isUnavailable,
+                        onClick = { onPlayTrack(track.id) },
+                        onMoreClick = { onOpenTrackDetails(track.id) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (playlist.entryIds.isNotEmpty()) {
+                        ChoomIconButton(
+                            onClick = { onMoveEntry(idx, idx - 1) },
+                            enabled = idx > 0
+                        ) {
+                            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up")
+                        }
+                        ChoomIconButton(
+                            onClick = { onMoveEntry(idx, idx + 1) },
+                            enabled = idx < resolvedEntries.lastIndex
+                        ) {
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move down")
+                        }
+                        ChoomIconButton(onClick = { onRemoveEntry(entryId) }) {
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = "Remove ${track.title} from ${playlist.name}",
+                                tint = tokens.colors.textSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showRenameDialog) {
+        var name by remember(playlist.name) { mutableStateOf(playlist.name) }
+        var desc by remember(playlist.description) { mutableStateOf(playlist.description) }
+        Dialog(onDismissRequest = { showRenameDialog = false }) {
+            ChoomCard(
+                emphasized = true,
+                backgroundColor = tokens.colors.surfaceRaised,
+                cornerRadius = tokens.shapes.dialogRadius
+            ) {
+                Text("Rename playlist", style = MaterialTheme.typography.headlineMedium, color = tokens.colors.textPrimary)
+                Spacer(modifier = Modifier.height(ChoomSpacing.space3))
+                ChoomTextField(value = name, onValueChange = { name = it }, label = "Playlist name")
+                Spacer(modifier = Modifier.height(ChoomSpacing.space3))
+                ChoomTextField(value = desc, onValueChange = { desc = it }, label = "Description")
+                Spacer(modifier = Modifier.height(ChoomSpacing.space4))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+                ) {
+                    ChoomButton(onClick = { showRenameDialog = false }, variant = ChoomButtonVariant.OUTLINED, modifier = Modifier.weight(1f)) {
+                        Text("Cancel")
+                    }
+                    ChoomButton(
+                        onClick = {
+                            onRenamePlaylist(name, desc)
+                            showRenameDialog = false
+                        },
+                        enabled = name.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Save")
+                    }
+                }
+            }
         }
     }
 }
@@ -215,6 +731,7 @@ private fun SongsContent(
                     durationFormatted = track.durationLabel,
                     codecLabel = track.codecLabel,
                     artworkSeed = track.artworkSeed,
+                    artworkUri = track.artworkUri,
                     isPlaying = track.id == state.currentTrackId && state.isPlaying,
                     isUnavailable = track.isUnavailable,
                     onClick = { onPlayTrack(track.id) },
@@ -228,7 +745,7 @@ private fun SongsContent(
 @Composable
 private fun AlbumsContent(
     state: ChoomAppUiState,
-    onAlbumClick: (com.choom.app.ui.model.UiAlbum) -> Unit
+    onAlbumClick: (UiAlbum) -> Unit
 ) {
     val tokens = ChoomTheme.tokens
     LazyVerticalGrid(
@@ -246,6 +763,7 @@ private fun AlbumsContent(
             ChoomCard(onClick = { onAlbumClick(album) }) {
                 ChoomArtwork(
                     seed = album.artworkSeed,
+                    artworkUri = album.artworkUri,
                     contentDescription = "${album.title} cover",
                     modifier = Modifier
                         .fillMaxWidth()
@@ -280,7 +798,7 @@ private fun AlbumsContent(
 @Composable
 private fun ArtistsContent(
     state: ChoomAppUiState,
-    onArtistClick: (com.choom.app.ui.model.UiArtist) -> Unit
+    onArtistClick: (UiArtist) -> Unit
 ) {
     val tokens = ChoomTheme.tokens
     LazyColumn(
@@ -301,6 +819,7 @@ private fun ArtistsContent(
                 ) {
                     ChoomArtwork(
                         seed = artist.artworkSeed,
+                        artworkUri = artist.artworkUri,
                         contentDescription = null,
                         modifier = Modifier.size(56.dp)
                     )
@@ -329,11 +848,14 @@ private fun ArtistsContent(
 @Composable
 private fun PlaylistsContent(
     state: ChoomAppUiState,
-    onPlayPlaylist: (com.choom.app.ui.model.UiPlaylist) -> Unit,
-    onCreatePlaylist: (String, String) -> Unit
+    onOpenPlaylist: (UiPlaylist) -> Unit,
+    onPlayPlaylist: (UiPlaylist, Boolean) -> Unit,
+    onCreatePlaylist: (String, String) -> Unit,
+    onDeletePlaylist: (String) -> Unit
 ) {
     val tokens = ChoomTheme.tokens
     var showCreateDialog by remember { mutableStateOf(false) }
+    var playlistPendingDelete by remember { mutableStateOf<UiPlaylist?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -354,10 +876,19 @@ private fun PlaylistsContent(
             }
         }
 
+        if (state.playlists.isEmpty()) {
+            item {
+                ChoomEmptyStateCard(
+                    title = "No playlists yet",
+                    description = "Create a local playlist to organize tracks across folders without altering your files."
+                )
+            }
+        }
+
         items(state.playlists, key = { it.id }) { playlist ->
             ChoomCard(
                 emphasized = playlist.id == state.playlists.firstOrNull()?.id,
-                onClick = { onPlayPlaylist(playlist) }
+                onClick = { onOpenPlaylist(playlist) }
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -366,6 +897,7 @@ private fun PlaylistsContent(
                 ) {
                     ChoomArtwork(
                         seed = playlist.artworkSeed,
+                        artworkUri = playlist.artworkUri,
                         contentDescription = null,
                         modifier = Modifier.size(64.dp)
                     )
@@ -391,9 +923,33 @@ private fun PlaylistsContent(
                             color = tokens.colors.textSubtle
                         )
                     }
+                    ChoomIconButton(onClick = { onPlayPlaylist(playlist, true) }) {
+                        Icon(Icons.Outlined.Shuffle, contentDescription = "Shuffle play ${playlist.name}")
+                    }
+                    ChoomIconButton(onClick = { playlistPendingDelete = playlist }) {
+                        Icon(
+                            Icons.Outlined.DeleteOutline,
+                            contentDescription = "Delete ${playlist.name}",
+                            tint = tokens.colors.error
+                        )
+                    }
                 }
             }
         }
+    }
+
+    playlistPendingDelete?.let { target ->
+        ChoomConfirmDialog(
+            title = "Delete \"${target.name}\"?",
+            body = "Only the playlist is deleted. Audio files and your library remain intact.",
+            confirmLabel = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                onDeletePlaylist(target.id)
+                playlistPendingDelete = null
+            },
+            onDismiss = { playlistPendingDelete = null }
+        )
     }
 
     if (showCreateDialog) {
@@ -455,9 +1011,12 @@ private fun PlaylistsContent(
 @Composable
 private fun FoldersContent(
     state: ChoomAppUiState,
-    onAddFolderClick: () -> Unit
+    onAddFolderClick: () -> Unit,
+    onRemoveFolderSource: (String) -> Unit
 ) {
     val tokens = ChoomTheme.tokens
+    var folderPendingRemove by remember { mutableStateOf<UiStorageFolder?>(null) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -550,8 +1109,31 @@ private fun FoldersContent(
                             )
                         }
                     }
+                    if (folder.sourceType == SourceType.SAF_TREE) {
+                        ChoomIconButton(onClick = { folderPendingRemove = folder }) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Remove ${folder.name} source",
+                                tint = tokens.colors.error
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    folderPendingRemove?.let { folder ->
+        ChoomConfirmDialog(
+            title = "Remove \"${folder.name}\" from library?",
+            body = "CHOOM will stop indexing this folder and mark orphaned tracks missing. Playlists, stats, and your actual audio files are never deleted.",
+            confirmLabel = "Remove folder",
+            isDestructive = true,
+            onConfirm = {
+                onRemoveFolderSource(folder.id)
+                folderPendingRemove = null
+            },
+            onDismiss = { folderPendingRemove = null }
+        )
     }
 }

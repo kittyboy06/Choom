@@ -47,7 +47,8 @@ fun ChoomTrackRow(
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
-    showDivider: Boolean = true
+    showDivider: Boolean = true,
+    artworkUri: String? = null
 ) {
     val tokens = ChoomTheme.tokens
     val rowBg = when {
@@ -119,6 +120,7 @@ fun ChoomTrackRow(
 
             ChoomArtwork(
                 seed = artworkSeed,
+                artworkUri = artworkUri,
                 contentDescription = null,
                 modifier = Modifier.size(44.dp)
             )

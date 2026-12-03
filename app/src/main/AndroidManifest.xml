@@ -7,10 +7,11 @@
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
-    <!-- Foreground playback & media notification -->
+    <!-- Foreground playback, wake lock for screen-off decoding & media notification -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:name=".ChoomApplication"
@@ -37,6 +38,36 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".widget.ChoomCompactWidgetProvider"
+            android:exported="true"
+            android:label="CHOOM Compact Player">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.choom.app.widget.ACTION_PLAY_PAUSE" />
+                <action android:name="com.choom.app.widget.ACTION_NEXT" />
+                <action android:name="com.choom.app.widget.ACTION_PREVIOUS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/choom_widget_compact_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.ChoomExpandedWidgetProvider"
+            android:exported="true"
+            android:label="CHOOM Expanded Player">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.choom.app.widget.ACTION_PLAY_PAUSE" />
+                <action android:name="com.choom.app.widget.ACTION_NEXT" />
+                <action android:name="com.choom.app.widget.ACTION_PREVIOUS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/choom_widget_expanded_info" />
+        </receiver>
     </application>
 
 </manifest>

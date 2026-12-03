@@ -41,7 +41,8 @@ fun ChoomMiniPlayer(
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
     onOpenNowPlaying: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    artworkUri: String? = null
 ) {
     val tokens = ChoomTheme.tokens
     val shape = RoundedCornerShape(tokens.shapes.cardRadius)
@@ -78,6 +79,7 @@ fun ChoomMiniPlayer(
             ) {
                 ChoomArtwork(
                     seed = artworkSeed,
+                    artworkUri = artworkUri,
                     contentDescription = "Now playing artwork",
                     modifier = Modifier.size(44.dp)
                 )

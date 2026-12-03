@@ -66,6 +66,8 @@ fun NowPlayingScreen(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onRetryPlayback: () -> Unit = {},
+    onOpenAudioEffects: () -> Unit = {},
+    onCyclePlaybackSpeed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = ChoomTheme.tokens
@@ -126,6 +128,7 @@ fun NowPlayingScreen(
         ) {
             ChoomArtwork(
                 seed = track.artworkSeed,
+                artworkUri = track.artworkUri,
                 contentDescription = "${track.album} cover art",
                 emphasized = true,
                 showAmbientBackdrop = state.artworkAmbienceEnabled,
@@ -308,24 +311,35 @@ fun NowPlayingScreen(
         }
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = ChoomSpacing.space1),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Headphones,
-                contentDescription = null,
-                tint = tokens.colors.textSubtle,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.size(ChoomSpacing.space2))
-            Text(
-                text = state.outputRouteLabel,
-                style = ChoomMonoStyle,
-                color = tokens.colors.textSubtle
-            )
+            ChoomButton(
+                onClick = onOpenAudioEffects,
+                variant = ChoomButtonVariant.OUTLINED,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Headphones,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                val eqBadge = if (state.audioEffects.bypassEnabled) "EQ Bypassed" else {
+                    state.audioEffects.profiles.firstOrNull { it.id == state.audioEffects.activeProfileId }?.name ?: "Effects"
+                }
+                Text("${state.outputRouteLabel} · $eqBadge")
+            }
+            ChoomButton(
+                onClick = onCyclePlaybackSpeed,
+                variant = ChoomButtonVariant.SECONDARY
+            ) {
+                val speedText = if (state.playbackSpeed == 1.0f || state.playbackSpeed == 2.0f) {
+                    "${state.playbackSpeed.toInt()}.0x"
+                } else {
+                    "${state.playbackSpeed}x"
+                }
+                Text(speedText)
+            }
         }
     }
 }

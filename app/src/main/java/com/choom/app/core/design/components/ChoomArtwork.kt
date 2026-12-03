@@ -1,6 +1,7 @@
 package com.choom.app.core.design.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,7 +22,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -36,9 +42,23 @@ fun ChoomArtwork(
     seed: Int,
     contentDescription: String?,
     modifier: Modifier = Modifier,
+    artworkUri: String? = null,
     emphasized: Boolean = false,
     showAmbientBackdrop: Boolean = false
 ) {
+    val context = LocalContext.current
+    val maxPx = if (emphasized) 768 else 256
+    val embeddedBitmap by produceState<ImageBitmap?>(
+        initialValue = AlbumArtCache.getCached(artworkUri, maxPx),
+        key1 = artworkUri,
+        key2 = maxPx
+    ) {
+        value = if (artworkUri != null) {
+            AlbumArtCache.loadOrNull(context, artworkUri, maxPx)
+        } else {
+            null
+        }
+    }
     val tokens = ChoomTheme.tokens
     val radius = tokens.shapes.artworkRadius
     val shape = RoundedCornerShape(radius)
@@ -105,17 +125,27 @@ fun ChoomArtwork(
                 .border(tokens.elevation.cardBorderWidth, frameBorder, shape),
             contentAlignment = Alignment.Center
         ) {
-            ProceduralCoverArt(
-                seed = seed,
-                isDark = tokens.isDark,
-                modifier = Modifier.fillMaxSize()
-            )
-            if (seed == 0) {
-                Icon(
-                    imageVector = Icons.Outlined.Album,
+            val bmp = embeddedBitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp,
                     contentDescription = contentDescription,
-                    tint = tokens.colors.textSecondary
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
+            } else {
+                ProceduralCoverArt(
+                    seed = seed,
+                    isDark = tokens.isDark,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (seed == 0) {
+                    Icon(
+                        imageVector = Icons.Outlined.Album,
+                        contentDescription = contentDescription,
+                        tint = tokens.colors.textSecondary
+                    )
+                }
             }
         }
     }

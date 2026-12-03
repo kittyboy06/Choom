@@ -5,15 +5,21 @@ import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.choom.app.MainActivity
+import com.choom.app.audio.AudioEffectsManager
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class ChoomPlaybackService : MediaSessionService() {
+
+    @Inject
+    lateinit var audioEffectsManager: AudioEffectsManager
 
     private var mediaSession: MediaSession? = null
 
@@ -30,6 +36,15 @@ class ChoomPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+
+        if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET && player.audioSessionId > 0) {
+            audioEffectsManager.attachAudioSession(player.audioSessionId)
+        }
+        player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                audioEffectsManager.attachAudioSession(audioSessionId)
+            }
+        })
 
         val sessionActivityIntent = PendingIntent.getActivity(
             this,
@@ -54,6 +69,7 @@ class ChoomPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        audioEffectsManager.detachAudioSession()
         mediaSession?.run {
             player.release()
             release()

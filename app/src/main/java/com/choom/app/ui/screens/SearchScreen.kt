@@ -1,11 +1,11 @@
 package com.choom.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -32,6 +32,7 @@ import com.choom.app.core.design.components.ChoomTrackRow
 import com.choom.app.core.design.theme.ChoomMonoStyle
 import com.choom.app.core.design.theme.ChoomSpacing
 import com.choom.app.core.design.theme.ChoomTheme
+import com.choom.app.search.SearchNormalizer
 import com.choom.app.ui.model.SearchCategory
 import com.choom.app.ui.state.ChoomAppUiState
 
@@ -42,35 +43,64 @@ fun SearchScreen(
     onCategoryChange: (SearchCategory) -> Unit,
     onPlayTrack: (String) -> Unit,
     onOpenTrackDetails: (String) -> Unit,
+    onPlayAlbum: (String) -> Unit = {},
+    onPlayArtist: (String) -> Unit = {},
+    onPlayPlaylist: (String, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val tokens = ChoomTheme.tokens
     val query = state.searchQuery.trim()
+    val normQuery = remember(query) { SearchNormalizer.normalizeText(query) }
 
-    val matchingTracks = remember(query, state.tracks, state.searchCategory) {
+    val matchingTracks = remember(normQuery, state.tracks, state.searchCategory) {
         if (state.searchCategory != SearchCategory.ALL && state.searchCategory != SearchCategory.SONGS) {
             emptyList()
-        } else if (query.isEmpty()) {
+        } else if (normQuery.isEmpty()) {
             emptyList()
         } else {
             state.tracks.filter {
-                it.title.contains(query, ignoreCase = true) ||
-                    it.artist.contains(query, ignoreCase = true) ||
-                    it.album.contains(query, ignoreCase = true) ||
-                    it.codecLabel.contains(query, ignoreCase = true)
+                SearchNormalizer.matchesNormalized(it.title, normQuery) ||
+                    SearchNormalizer.matchesNormalized(it.artist, normQuery) ||
+                    SearchNormalizer.matchesNormalized(it.album, normQuery) ||
+                    SearchNormalizer.matchesNormalized(it.codecLabel, normQuery)
             }
         }
     }
 
-    val matchingAlbums = remember(query, state.albums, state.searchCategory) {
+    val matchingAlbums = remember(normQuery, state.albums, state.searchCategory) {
         if (state.searchCategory != SearchCategory.ALL && state.searchCategory != SearchCategory.ALBUMS) {
             emptyList()
-        } else if (query.isEmpty()) {
+        } else if (normQuery.isEmpty()) {
             emptyList()
         } else {
             state.albums.filter {
-                it.title.contains(query, ignoreCase = true) ||
-                    it.artist.contains(query, ignoreCase = true)
+                SearchNormalizer.matchesNormalized(it.title, normQuery) ||
+                    SearchNormalizer.matchesNormalized(it.artist, normQuery)
+            }
+        }
+    }
+
+    val matchingArtists = remember(normQuery, state.artists, state.searchCategory) {
+        if (state.searchCategory != SearchCategory.ALL && state.searchCategory != SearchCategory.ARTISTS) {
+            emptyList()
+        } else if (normQuery.isEmpty()) {
+            emptyList()
+        } else {
+            state.artists.filter {
+                SearchNormalizer.matchesNormalized(it.name, normQuery)
+            }
+        }
+    }
+
+    val matchingPlaylists = remember(normQuery, state.playlists, state.searchCategory) {
+        if (state.searchCategory != SearchCategory.ALL && state.searchCategory != SearchCategory.PLAYLISTS) {
+            emptyList()
+        } else if (normQuery.isEmpty()) {
+            emptyList()
+        } else {
+            state.playlists.filter {
+                SearchNormalizer.matchesNormalized(it.name, normQuery) ||
+                    SearchNormalizer.matchesNormalized(it.description, normQuery)
             }
         }
     }
@@ -92,7 +122,7 @@ fun SearchScreen(
         ChoomTextField(
             value = state.searchQuery,
             onValueChange = onQueryChange,
-            placeholder = "Search songs, albums, artists, or codecs",
+            placeholder = "Search songs, albums, artists, playlists, or codecs",
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Outlined.Search,
@@ -126,7 +156,7 @@ fun SearchScreen(
             contentPadding = PaddingValues(bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
         ) {
-            if (query.isEmpty()) {
+            if (normQuery.isEmpty()) {
                 item {
                     Text(
                         text = "Recent queries",
@@ -145,16 +175,69 @@ fun SearchScreen(
                         }
                     }
                 }
-            } else if (matchingTracks.isEmpty() && matchingAlbums.isEmpty()) {
+            } else if (
+                matchingTracks.isEmpty() &&
+                matchingAlbums.isEmpty() &&
+                matchingArtists.isEmpty() &&
+                matchingPlaylists.isEmpty()
+            ) {
                 item {
                     ChoomEmptyStateCard(
                         title = "No results for \"$query\"",
-                        description = "Try another title, artist name, or format filter like FLAC or MP3.",
+                        description = "Try another title, artist name, playlist, or codec like FLAC or MP3.",
                         actionLabel = "Clear query",
                         onAction = { onQueryChange("") }
                     )
                 }
             } else {
+                if (matchingPlaylists.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Playlists",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = tokens.colors.textSecondary
+                        )
+                    }
+                    items(matchingPlaylists, key = { it.id }) { pl ->
+                        ChoomCard(modifier = Modifier.clickable { onPlayPlaylist(pl.id, false) }) {
+                            Text(
+                                text = pl.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.colors.textPrimary
+                            )
+                            Text(
+                                text = "${pl.trackIds.size} tracks · ${pl.description}",
+                                style = ChoomMonoStyle,
+                                color = tokens.colors.textSecondary
+                            )
+                        }
+                    }
+                }
+
+                if (matchingArtists.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Artists",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = tokens.colors.textSecondary
+                        )
+                    }
+                    items(matchingArtists, key = { it.id }) { artist ->
+                        ChoomCard(modifier = Modifier.clickable { onPlayArtist(artist.name) }) {
+                            Text(
+                                text = artist.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.colors.textPrimary
+                            )
+                            Text(
+                                text = "${artist.albumCount} albums · ${artist.trackCount} tracks",
+                                style = ChoomMonoStyle,
+                                color = tokens.colors.textSecondary
+                            )
+                        }
+                    }
+                }
+
                 if (matchingAlbums.isNotEmpty()) {
                     item {
                         Text(
@@ -164,7 +247,7 @@ fun SearchScreen(
                         )
                     }
                     items(matchingAlbums, key = { it.id }) { album ->
-                        ChoomCard {
+                        ChoomCard(modifier = Modifier.clickable { onPlayAlbum(album.title) }) {
                             Text(
                                 text = album.title,
                                 style = MaterialTheme.typography.titleMedium,
@@ -195,6 +278,7 @@ fun SearchScreen(
                             durationFormatted = track.durationLabel,
                             codecLabel = track.codecLabel,
                             artworkSeed = track.artworkSeed,
+                            artworkUri = track.artworkUri,
                             isPlaying = track.id == state.currentTrackId && state.isPlaying,
                             isUnavailable = track.isUnavailable,
                             onClick = { onPlayTrack(track.id) },

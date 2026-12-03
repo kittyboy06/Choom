@@ -40,7 +40,9 @@ data class UiTrack(
     val sourceLabel: String,
     val artworkSeed: Int,
     val isFavorite: Boolean = false,
-    val isUnavailable: Boolean = false
+    val isUnavailable: Boolean = false,
+    val artworkUri: String? = null,
+    val discNumber: Int? = null
 )
 
 data class UiAlbum(
@@ -50,7 +52,8 @@ data class UiAlbum(
     val year: Int,
     val trackCount: Int,
     val totalDurationLabel: String,
-    val artworkSeed: Int
+    val artworkSeed: Int,
+    val artworkUri: String? = null
 )
 
 data class UiArtist(
@@ -58,7 +61,8 @@ data class UiArtist(
     val name: String,
     val albumCount: Int,
     val trackCount: Int,
-    val artworkSeed: Int
+    val artworkSeed: Int,
+    val artworkUri: String? = null
 )
 
 data class UiPlaylist(
@@ -66,7 +70,9 @@ data class UiPlaylist(
     val name: String,
     val description: String,
     val trackIds: List<String>,
-    val artworkSeed: Int
+    val artworkSeed: Int,
+    val entryIds: List<Pair<String, String>> = emptyList(),
+    val artworkUri: String? = null
 )
 
 data class UiStorageFolder(
@@ -94,15 +100,37 @@ data class MetadataDraft(
     val trackNumber: String,
     val year: String,
     val filePath: String,
-    val writeToEmbeddedFile: Boolean = true
+    val writeToEmbeddedFile: Boolean = true,
+    val embeddedWriteSupported: Boolean = true,
+    val formatCapabilityNote: String = "",
+    val discNumber: String = ""
 )
 
 sealed interface MetadataWriteStatus {
     data object Idle : MetadataWriteStatus
     data object Saving : MetadataWriteStatus
-    data object Verified : MetadataWriteStatus
-    data class Failed(val message: String, val originalFileIntact: Boolean) : MetadataWriteStatus
+    data class Verified(
+        val embeddedFileWritten: Boolean = false,
+        val details: List<String> = emptyList()
+    ) : MetadataWriteStatus
+    data class Failed(
+        val message: String,
+        val originalFileIntact: Boolean,
+        val recoveryInstruction: String? = null
+    ) : MetadataWriteStatus
 }
+
+data class UiTrackStat(
+    val track: UiTrack,
+    val playCount: Int,
+    val totalListenedMs: Long
+)
+
+data class UiAggregateStat(
+    val name: String,
+    val playCount: Int,
+    val totalListenedMs: Long
+)
 
 data class ScanStatus(
     val sourceLabel: String,

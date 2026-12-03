@@ -99,9 +99,12 @@ class ChoomScreensUiTest {
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithContentDescription("Close Now Playing").performClick()
 
-        // Bottom nav: Library -> Search -> Settings -> Switch theme to Neo-Brutalism
+        // Bottom nav: Library -> Albums -> Album Detail -> Search -> Settings -> Switch theme
         composeRule.onNodeWithText("Library").performClick()
         composeRule.onNodeWithText("Albums").performClick()
+        composeRule.onNodeWithText("Analog Echoes").performClick()
+        composeRule.onNodeWithText("Play all").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back to albums").performClick()
         composeRule.onNodeWithText("Analog Echoes").assertIsDisplayed()
 
         composeRule.onNodeWithText("Search").performClick()

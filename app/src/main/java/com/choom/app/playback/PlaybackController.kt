@@ -13,11 +13,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.choom.app.audio.AudioEffectsManager
 import com.choom.app.core.database.dao.QueueDao
 import com.choom.app.core.database.dao.TrackWithPrimaryLocation
 import com.choom.app.core.database.entity.QueueSnapshotEntity
 import com.choom.app.core.di.IoDispatcher
 import com.choom.app.core.di.MainDispatcher
+import com.choom.app.library.PersonalOrganizationRepository
 import com.choom.app.ui.model.RepeatMode
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -43,6 +45,7 @@ data class PlaybackSnapshot(
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.ALL,
+    val playbackSpeed: Float = 1.0f,
     val outputRouteLabel: String = "Phone Speaker",
     val playbackError: String? = null,
     val isConnected: Boolean = false
@@ -52,6 +55,8 @@ data class PlaybackSnapshot(
 class PlaybackController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val queueDao: QueueDao,
+    private val personalOrgRepository: PersonalOrganizationRepository,
+    private val audioEffectsManager: AudioEffectsManager,
     @MainDispatcher private val mainDispatcher: CoroutineDispatcher,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
@@ -71,6 +76,13 @@ class PlaybackController @Inject constructor(
     private var pendingRestoreAttempted = false
     private var latestCatalogById: Map<String, TrackWithPrimaryLocation> = emptyMap()
 
+    // Active listening session accumulator (immune to seeks/retries)
+    private var activeSessionTrackId: String? = null
+    private var activeSessionStartedAt: Long = 0L
+    private var activeSessionDurationMs: Long = 0L
+    private var activeSessionAccumulatedMs: Long = 0L
+    private var lastTickerWallMs: Long = 0L
+
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
             refreshOutputRoute()
@@ -83,16 +95,43 @@ class PlaybackController @Inject constructor(
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            syncFromPlayer()
+            val now = System.currentTimeMillis()
             if (isPlaying) {
+                val trackId = mediaController?.currentMediaItem?.mediaId
+                if (trackId != null) {
+                    if (activeSessionTrackId != trackId) {
+                        flushPlaySession()
+                        activeSessionTrackId = trackId
+                        activeSessionStartedAt = now
+                        activeSessionDurationMs = mediaController?.duration?.takeIf { it > 0L } ?: 0L
+                        activeSessionAccumulatedMs = 0L
+                    }
+                    lastTickerWallMs = now
+                }
                 startPositionTicker()
             } else {
+                if (lastTickerWallMs > 0L && activeSessionTrackId != null) {
+                    activeSessionAccumulatedMs += (now - lastTickerWallMs).coerceIn(0L, 5_000L)
+                }
+                lastTickerWallMs = 0L
                 stopPositionTicker()
+                flushPlaySession()
                 persistQueueSnapshot(force = true)
             }
+            syncFromPlayer()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            flushPlaySession()
+            val now = System.currentTimeMillis()
+            val newId = mediaItem?.mediaId
+            if (newId != null && mediaController?.isPlaying == true) {
+                activeSessionTrackId = newId
+                activeSessionStartedAt = now
+                activeSessionDurationMs = mediaController?.duration?.takeIf { it > 0L } ?: 0L
+                activeSessionAccumulatedMs = 0L
+                lastTickerWallMs = now
+            }
             syncFromPlayer()
             persistQueueSnapshot(force = true)
         }
@@ -124,6 +163,7 @@ class PlaybackController @Inject constructor(
     }
 
     init {
+        audioEffectsManager.onOutputRouteChanged(_state.value.outputRouteLabel)
         runCatching {
             audioManager?.registerAudioDeviceCallback(audioDeviceCallback, null)
         }
@@ -234,6 +274,30 @@ class PlaybackController @Inject constructor(
             }
             syncFromPlayer()
             persistQueueSnapshot(force = true)
+        }
+    }
+
+    fun appendQueue(tracks: List<TrackWithPrimaryLocation>) {
+        val items = tracks.mapNotNull { it.toMediaItem() }
+        if (items.isEmpty()) return
+        withController { controller ->
+            if (controller.mediaItemCount == 0) {
+                controller.setMediaItems(items, 0, 0L)
+                controller.prepare()
+                controller.play()
+            } else {
+                controller.addMediaItems(items)
+            }
+            syncFromPlayer()
+            persistQueueSnapshot(force = true)
+        }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        withController { controller ->
+            controller.setPlaybackSpeed(clamped)
+            syncFromPlayer()
         }
     }
 
@@ -381,9 +445,11 @@ class PlaybackController @Inject constructor(
     }
 
     fun refreshOutputRoute() {
+        val label = PlaybackPolicy.resolveAudioOutputLabel(audioManager)
         _state.update {
-            it.copy(outputRouteLabel = PlaybackPolicy.resolveAudioOutputLabel(audioManager))
+            it.copy(outputRouteLabel = label)
         }
+        audioEffectsManager.onOutputRouteChanged(label)
     }
 
     private fun withController(block: (MediaController) -> Unit) {
@@ -418,22 +484,53 @@ class PlaybackController @Inject constructor(
                 positionMs = position,
                 durationMs = duration,
                 shuffleEnabled = controller.shuffleModeEnabled,
-                repeatMode = controller.repeatMode.toChoomRepeatMode()
+                repeatMode = controller.repeatMode.toChoomRepeatMode(),
+                playbackSpeed = controller.playbackParameters.speed
             )
         }
     }
 
     private fun startPositionTicker() {
         if (positionTickerJob?.isActive == true) return
+        lastTickerWallMs = System.currentTimeMillis()
         positionTickerJob = mainScope.launch {
             while (isActive) {
-                syncFromPlayer()
                 val now = System.currentTimeMillis()
+                if (mediaController?.isPlaying == true && lastTickerWallMs > 0L) {
+                    activeSessionAccumulatedMs += (now - lastTickerWallMs).coerceIn(0L, 2_000L)
+                    lastTickerWallMs = now
+                    if (activeSessionDurationMs <= 0L) {
+                        activeSessionDurationMs = mediaController?.duration?.takeIf { it > 0L } ?: 0L
+                    }
+                }
+                syncFromPlayer()
                 if (now - lastSnapshotPersistMs >= PERIODIC_PERSIST_INTERVAL_MS) {
                     persistQueueSnapshot(force = false)
                 }
                 delay(POSITION_POLL_MS)
             }
+        }
+    }
+
+    private fun flushPlaySession() {
+        val trackId = activeSessionTrackId ?: return
+        val listened = activeSessionAccumulatedMs
+        val started = activeSessionStartedAt
+        val duration = activeSessionDurationMs
+        activeSessionTrackId = null
+        activeSessionAccumulatedMs = 0L
+        lastTickerWallMs = 0L
+        if (listened <= 0L) return
+        val ended = System.currentTimeMillis()
+        ioScope.launch {
+            personalOrgRepository.recordPlaySession(
+                trackId = trackId,
+                startedAt = started,
+                endedAt = ended,
+                listenedMs = listened,
+                trackDurationMs = duration,
+                sourceContext = "queue"
+            )
         }
     }
 

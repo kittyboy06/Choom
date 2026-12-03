@@ -1,6 +1,7 @@
 package com.choom.app
 
 import android.Manifest
+import android.app.Activity
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -8,6 +9,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +29,9 @@ import com.choom.app.ui.state.ChoomUiViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -50,8 +55,20 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val pendingWriteSender by viewModel.pendingWritePermission.collectAsStateWithLifecycle()
             var hasPermission by remember {
                 mutableStateOf(storagePermissionHelper.hasMediaStoreAudioPermission(this))
+            }
+
+            val writePermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartIntentSenderForResult()
+            ) { result ->
+                viewModel.onWritePermissionResult(result.resultCode == Activity.RESULT_OK)
+            }
+
+            LaunchedEffect(pendingWriteSender) {
+                val sender = pendingWriteSender ?: return@LaunchedEffect
+                writePermissionLauncher.launch(IntentSenderRequest.Builder(sender).build())
             }
 
             val permissionLauncher = rememberLauncherForActivityResult(
@@ -73,6 +90,23 @@ class MainActivity : ComponentActivity() {
             val notificationPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) { }
+
+            val backupExportLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                if (uri != null) {
+                    val dateSlug = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                    viewModel.exportBackupToUri(uri, "choom-backup-$dateSlug.json")
+                }
+            }
+
+            val backupInspectLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    viewModel.inspectBackupUri(uri)
+                }
+            }
 
             LaunchedEffect(state.isPlaying) {
                 if (state.isPlaying &&
@@ -140,7 +174,47 @@ class MainActivity : ComponentActivity() {
                     onToggleRestoreQueue = viewModel::setRestoreQueueOnLaunch,
                     onToggleArtworkAmbience = viewModel::setArtworkAmbienceEnabled,
                     onToggleScan = viewModel::toggleScan,
-                    onRetryPlayback = viewModel::retryPlayback
+                    onRetryPlayback = viewModel::retryPlayback,
+                    onPlayNext = viewModel::playNext,
+                    onAddToQueue = viewModel::addToQueue,
+                    onAddTrackToPlaylist = viewModel::addTrackToPlaylist,
+                    onPlayPlaylist = viewModel::playPlaylist,
+                    onDeletePlaylist = viewModel::deletePlaylist,
+                    onSaveLyrics = viewModel::saveLyrics,
+                    onDeleteLyrics = viewModel::deleteLyrics,
+                    onClearHistory = viewModel::clearPlayHistory,
+                    onSelectStatsPeriod = viewModel::selectStatsPeriod,
+                    onSetAudioEffectsBypass = viewModel::setAudioEffectsBypass,
+                    onSetAudioEffectsAutoRoute = viewModel::setAudioEffectsAutoRoute,
+                    onSelectAudioProfile = viewModel::selectAudioProfile,
+                    onSelectAudioPreset = viewModel::selectAudioPreset,
+                    onUpdateAudioBandLevel = viewModel::updateAudioBandLevel,
+                    onSetAudioBassBoost = viewModel::setAudioBassBoost,
+                    onResetAudioProfile = viewModel::resetActiveAudioProfile,
+                    onUpdateBackupSelection = viewModel::updateBackupSelection,
+                    onSelectRestoreMode = viewModel::selectRestoreMode,
+                    onExportBackupClick = {
+                        val dateSlug = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        backupExportLauncher.launch("choom-backup-$dateSlug.json")
+                    },
+                    onInspectBackupClick = {
+                        backupInspectLauncher.launch(arrayOf("application/json", "*/*"))
+                    },
+                    onApplyBackupRestore = viewModel::applyBackupRestore,
+                    onDismissBackupPreview = viewModel::clearBackupPreview,
+                    onPlayAlbum = { viewModel.playAlbum(it, false) },
+                    onPlayArtist = { viewModel.playArtist(it, false) },
+                    onPlayAlbumWithShuffle = viewModel::playAlbum,
+                    onPlayArtistWithShuffle = viewModel::playArtist,
+                    onRenamePlaylist = viewModel::renamePlaylist,
+                    onRemovePlaylistEntry = viewModel::removeTrackFromPlaylist,
+                    onRemoveFolderSource = viewModel::removeFolderSource,
+                    onMovePlaylistEntry = viewModel::movePlaylistEntry,
+                    onAppendPlaylist = viewModel::appendPlaylistToQueue,
+                    onSaveQueueAsPlaylist = viewModel::saveQueueAsPlaylist,
+                    onCyclePlaybackSpeed = viewModel::cyclePlaybackSpeed,
+                    onAddExcludedFolder = viewModel::addExcludedFolderPattern,
+                    onRemoveExcludedFolder = viewModel::removeExcludedFolderPattern
                 )
             }
         }
