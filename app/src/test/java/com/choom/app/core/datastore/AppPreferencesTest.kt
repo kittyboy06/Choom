@@ -1,6 +1,7 @@
 package com.choom.app.core.datastore
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.choom.app.core.design.theme.ThemeId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -29,17 +30,20 @@ class AppPreferencesTest {
         val prefs = AppPreferences(dataStore)
 
         val initial = prefs.state.first()
-        assertEquals(ThemeMode.DARK, initial.themeMode)
+        assertEquals(ThemeId.CYBERPUNK, initial.themeId)
         assertFalse(initial.onboardingSeen)
         assertTrue(initial.restoreQueueOnLaunch)
+        assertTrue(initial.artworkAmbienceEnabled)
 
-        prefs.setThemeMode(ThemeMode.SYSTEM)
+        prefs.setThemeId(ThemeId.NEO_BRUTALISM)
         prefs.setOnboardingSeen(true)
         prefs.setRestoreQueueOnLaunch(false)
+        prefs.setArtworkAmbienceEnabled(false)
 
         val updated = prefs.state.first()
-        assertEquals(ThemeMode.SYSTEM, updated.themeMode)
+        assertEquals(ThemeId.NEO_BRUTALISM, updated.themeId)
         assertTrue(updated.onboardingSeen)
         assertFalse(updated.restoreQueueOnLaunch)
+        assertFalse(updated.artworkAmbienceEnabled)
     }
 }

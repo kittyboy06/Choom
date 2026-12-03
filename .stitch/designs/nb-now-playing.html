@@ -1,0 +1,172 @@
+﻿<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_blank" name="shell-type"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;700&amp;display=swap" rel="stylesheet"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{width:100vw;margin:0;padding:0;}body{overscroll-behavior:none;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config={theme:{extend:{colors:{surface:'#F5F0E6','on-surface':'#171717','surface-container':'#FFFDF7','on-surface-variant':'#525252',primary:'#FFE347','on-primary':'#171717',secondary:'#FF684A','on-secondary':'#171717',tertiary:'#B7F36B','on-tertiary':'#171717',outline:'#171717',error:'#FF684A','on-error':'#171717',focus:'#6D63E8'},fontFamily:{headline:['Space Grotesk','sans-serif'],body:['Plus Jakarta Sans','sans-serif'],mono:['JetBrains Mono','monospace']}}}};</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface text-on-surface font-body pt-safe pb-safe flex flex-col"><main class="flex flex-col relative w-full min-h-screen bg-surface"><div class="flex flex-col w-full px-5 pb-6 gap-5">
+<header class="flex items-center justify-between pt-2">
+<button aria-label="Dismiss player" class="w-10 h-10 flex items-center justify-center bg-surface-container text-on-surface border-2 border-outline rounded shadow-[2px_2px_0px_#171717] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all" type="button">
+<span class="material-symbols-outlined text-2xl">keyboard_arrow_down</span>
+</button>
+<div class="flex flex-col items-center">
+<span class="font-mono text-[11px] font-bold uppercase tracking-widest text-on-surface-variant">Playing from Album</span>
+</div>
+<div class="flex items-center gap-2">
+<button aria-label="Open queue" class="w-10 h-10 flex items-center justify-center bg-surface-container text-on-surface border-2 border-outline rounded shadow-[2px_2px_0px_#171717] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all" type="button">
+<span class="material-symbols-outlined text-xl">queue_music</span>
+</button>
+<button aria-label="Track details" class="w-10 h-10 flex items-center justify-center bg-surface-container text-on-surface border-2 border-outline rounded shadow-[2px_2px_0px_#171717] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all" type="button">
+<span class="material-symbols-outlined text-xl">more_vert</span>
+</button>
+</div>
+</header>
+<section class="w-full flex justify-center">
+<div class="w-full max-w-[340px] aspect-square bg-surface-container border-2 border-outline rounded-lg p-2.5 shadow-[4px_4px_0px_#171717]">
+<img alt="Midnight Signal album cover" class="w-full h-full object-cover rounded border-2 border-outline" data-alt="Minimalist retro-futuristic album cover artwork for Midnight Signal by Analog Youth, featuring bold geometric radio waves and an analog oscilloscope sun rising over a dark graphite horizon, rendered in warm cream, electric yellow, and vibrant coral ink on textured archival paper, crisp screenprint aesthetic, high contrast, no text." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBHoZ4aIO5MTPlGqvDebNbmSOSDYSxyaMsbOpgq6QvJldO269fkESXyl9l1-yYIdrSxnsWqPDfPORI2hyxeQRBmRsIJ1-WXOmGl0DYf3UrubYJ4dw3x71eXfaL58oONG8FonYhr2MnkyMMdaAqIUQdkz2CjjL0XzhEAZQyR8yd4ygz44w7Jmb1plwHHFhhpwPlbUTglsGHC2rcritfj3TiuHpZ-AK6bPCOxnsyjUitjMUHcHmpjWAY3anJ-wBqeGn0"/>
+</div>
+</section>
+<section class="flex items-start justify-between gap-3">
+<div class="flex flex-col min-w-0">
+<h1 class="font-headline text-2xl font-bold text-on-surface tracking-tight truncate">Midnight Signal</h1>
+<p class="font-body text-sm font-medium text-on-surface-variant truncate">Analog Youth â€¢ Analog Echoes</p>
+</div>
+<div class="flex flex-col items-end gap-1.5 shrink-0">
+<button aria-label="Toggle favorite" aria-pressed="false" class="w-10 h-10 flex items-center justify-center bg-surface-container text-on-surface border-2 border-outline rounded shadow-[2px_2px_0px_#171717] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all" id="fav-btn" type="button">
+<span class="material-symbols-outlined text-xl" id="fav-icon">favorite</span>
+</button>
+<span class="inline-flex items-center px-2 py-0.5 bg-tertiary text-on-tertiary border-2 border-outline rounded font-mono text-[10px] font-bold uppercase tracking-wider shadow-[2px_2px_0px_#171717]">
+        FLAC 24-bit
+      </span>
+</div>
+</section>
+<section class="flex flex-col gap-2">
+<div aria-label="Seek track" aria-valuemax="222" aria-valuemin="0" aria-valuenow="84" class="relative w-full h-5 flex items-center cursor-pointer select-none" id="scrubber-track" role="slider" tabindex="0">
+<div class="w-full h-3 bg-surface-container border-2 border-outline rounded-sm overflow-hidden">
+<div class="h-full bg-primary border-r-2 border-outline" id="scrubber-fill" style="width: 37.8%;"></div>
+</div>
+<div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-6 bg-surface-container border-2 border-outline rounded-sm shadow-[2px_2px_0px_#171717]" id="scrubber-thumb" style="left: 37.8%;"></div>
+</div>
+<div class="flex items-center justify-between font-mono text-xs font-bold tabular-nums text-on-surface-variant">
+<span id="time-elapsed">01:24</span>
+<span id="time-total">03:42</span>
+</div>
+</section>
+<section class="flex items-center justify-between py-1">
+<button aria-label="Toggle shuffle" aria-pressed="false" class="w-11 h-11 flex items-center justify-center bg-surface-container text-on-surface border-2 border-outline rounded shadow-[2px_2px_0px_#171717] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all" id="shuffle-btn" type="button">
+<span class="material-symbols-outlined text-xl">shuffle</span>
+</button>
+<button aria-label="Previous track" class="w-12 h-12 flex items-center justify-center bg-surface-container text-on-surface border-2 border-outline rounded shadow-[2px_2px_0px_#171717] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all" type="button">
+<span class="material-symbols-outlined text-2xl" style="font-variation-settings: 'FILL' 1;">skip_previous</span>
+</button>
+<button aria-label="Pause" aria-pressed="true" class="w-16 h-16 flex items-center justify-center bg-primary text-on-primary border-2 border-outline rounded-lg shadow-[4px_4px_0px_#171717] active:translate-x-[2px] active:translate-y-[2px] active:shadow-[2px_2px_0px_#171717] transition-all" id="play-btn" type="button">
+<span class="material-symbols-outlined text-4xl" id="play-icon" style="font-variation-settings: 'FILL' 1;">pause</span>
+</button>
+<button aria-label="Next track" class="w-12 h-12 flex items-center justify-center bg-surface-container text-on-surface border-2 border-outline rounded shadow-[2px_2px_0px_#171717] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all" type="button">
+<span class="material-symbols-outlined text-2xl" style="font-variation-settings: 'FILL' 1;">skip_next</span>
+</button>
+<button aria-label="Toggle repeat" aria-pressed="false" class="w-11 h-11 flex items-center justify-center bg-surface-container text-on-surface border-2 border-outline rounded shadow-[2px_2px_0px_#171717] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all" id="repeat-btn" type="button">
+<span class="material-symbols-outlined text-xl">repeat</span>
+</button>
+</section>
+<section class="flex flex-col gap-3 pt-1">
+<div class="grid grid-cols-2 gap-3">
+<button class="flex items-center justify-center gap-2 py-2.5 px-3 bg-surface-container text-on-surface border-2 border-outline rounded font-headline text-sm font-bold shadow-[2px_2px_0px_#171717] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all" type="button">
+<span class="material-symbols-outlined text-lg">lyrics</span>
+<span>Lyrics</span>
+</button>
+<button class="flex items-center justify-center gap-2 py-2.5 px-3 bg-surface-container text-on-surface border-2 border-outline rounded font-headline text-sm font-bold shadow-[2px_2px_0px_#171717] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all" type="button">
+<span class="material-symbols-outlined text-lg">playlist_play</span>
+<span>Up Next Queue</span>
+</button>
+</div>
+<div class="flex items-center justify-center gap-1.5 text-on-surface-variant">
+<span class="material-symbols-outlined text-base">headphones</span>
+<span class="font-mono text-[11px] font-bold uppercase tracking-wider">USB DAC â€¢ 24-bit/96kHz</span>
+</div>
+</section>
+</div>
+<script>
+  (function () {
+    const playBtn = document.getElementById('play-btn');
+    const playIcon = document.getElementById('play-icon');
+    let isPlaying = true;
+
+    playBtn.addEventListener('click', () => {
+      isPlaying = !isPlaying;
+      playIcon.textContent = isPlaying ? 'pause' : 'play_arrow';
+      playBtn.setAttribute('aria-label', isPlaying ? 'Pause' : 'Play');
+      playBtn.setAttribute('aria-pressed', String(isPlaying));
+    });
+
+    const favBtn = document.getElementById('fav-btn');
+    const favIcon = document.getElementById('fav-icon');
+    let isFav = false;
+
+    favBtn.addEventListener('click', () => {
+      isFav = !isFav;
+      favIcon.style.fontVariationSettings = isFav ? "'FILL' 1" : "'FILL' 0";
+      favBtn.classList.toggle('bg-secondary', isFav);
+      favBtn.classList.toggle('bg-surface-container', !isFav);
+      favBtn.setAttribute('aria-pressed', String(isFav));
+    });
+
+    const shuffleBtn = document.getElementById('shuffle-btn');
+    let isShuffle = false;
+    shuffleBtn.addEventListener('click', () => {
+      isShuffle = !isShuffle;
+      shuffleBtn.classList.toggle('bg-primary', isShuffle);
+      shuffleBtn.classList.toggle('bg-surface-container', !isShuffle);
+      shuffleBtn.setAttribute('aria-pressed', String(isShuffle));
+    });
+
+    const repeatBtn = document.getElementById('repeat-btn');
+    let isRepeat = false;
+    repeatBtn.addEventListener('click', () => {
+      isRepeat = !isRepeat;
+      repeatBtn.classList.toggle('bg-primary', isRepeat);
+      repeatBtn.classList.toggle('bg-surface-container', !isRepeat);
+      repeatBtn.setAttribute('aria-pressed', String(isRepeat));
+    });
+
+    const track = document.getElementById('scrubber-track');
+    const fill = document.getElementById('scrubber-fill');
+    const thumb = document.getElementById('scrubber-thumb');
+    const elapsedEl = document.getElementById('time-elapsed');
+    const totalSeconds = 222;
+    let dragging = false;
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    function updateScrubber(clientX) {
+      const rect = track.getBoundingClientRect();
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      const pct = (ratio * 100).toFixed(1) + '%';
+      const currentSec = Math.round(ratio * totalSeconds);
+      fill.style.width = pct;
+      thumb.style.left = pct;
+      elapsedEl.textContent = formatTime(currentSec);
+      track.setAttribute('aria-valuenow', String(currentSec));
+    }
+
+    track.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      track.setPointerCapture(e.pointerId);
+      updateScrubber(e.clientX);
+    });
+
+    track.addEventListener('pointermove', (e) => {
+      if (dragging) updateScrubber(e.clientX);
+    });
+
+    track.addEventListener('pointerup', () => {
+      dragging = false;
+    });
+  })();
+</script></main></body></html>

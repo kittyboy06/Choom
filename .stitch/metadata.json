@@ -1,0 +1,42 @@
+{
+  "projects": {
+    "neo_brutalism": {
+      "projectId": "13269982526406511983",
+      "title": "CHOOM — Neo-Brutalism",
+      "designSystemId": "assets/14116579074718616339",
+      "screens": [
+        {
+          "id": "20b4f2e276bb4dcabc5775e2c88a2407",
+          "title": "CHOOM - Home",
+          "deviceType": "MOBILE",
+          "html": ".stitch/designs/nb-home.html"
+        },
+        {
+          "id": "7a931ae63f37449094715fd1e40234c4",
+          "title": "CHOOM - Now Playing",
+          "deviceType": "MOBILE",
+          "html": ".stitch/designs/nb-now-playing.html"
+        }
+      ]
+    },
+    "cyberpunk": {
+      "projectId": "17486220337358446367",
+      "title": "CHOOM — Cyberpunk",
+      "designSystemId": "assets/10733541830738365743",
+      "screens": [
+        {
+          "id": "0acaf02eaac74829b8990dee8075067c",
+          "title": "CHOOM Home",
+          "deviceType": "MOBILE",
+          "html": ".stitch/designs/cp-home.html"
+        },
+        {
+          "id": "d54e3e3197514eb29118ecb7eb7f77fc",
+          "title": "CHOOM Now Playing",
+          "deviceType": "MOBILE",
+          "html": ".stitch/designs/cp-now-playing.html"
+        }
+      ]
+    }
+  }
+}
