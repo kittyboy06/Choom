@@ -2,6 +2,7 @@ package com.choom.app.ui.state
 
 import android.content.Context
 import android.content.IntentSender
+import android.media.AudioManager
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -13,10 +14,13 @@ import com.choom.app.backup.BackupInspectionPreview
 import com.choom.app.backup.BackupRestoreOutcome
 import com.choom.app.backup.BackupSelection
 import com.choom.app.backup.ChoomBackupManager
+import com.choom.app.backup.ChoomBackupScheduler
 import com.choom.app.backup.RestoreMode
+import com.choom.app.core.database.dao.QueueDao
 import com.choom.app.core.database.dao.SourceWithCount
 import com.choom.app.core.database.dao.TrackPlayStats
 import com.choom.app.core.database.dao.TrackWithPrimaryLocation
+import com.choom.app.core.database.entity.NamedQueueEntity
 import com.choom.app.core.datastore.AppPreferences
 import com.choom.app.core.datastore.BackupFrequency
 import com.choom.app.core.design.theme.ThemeId
@@ -35,17 +39,21 @@ import com.choom.app.metadata.EditableMetadataFields
 import com.choom.app.metadata.EmbeddedMetadataWriter
 import com.choom.app.metadata.MetadataWriteOutcome
 import com.choom.app.playback.PlaybackController
+import com.choom.app.playback.PlaybackPolicy
 import com.choom.app.playback.PlaybackSnapshot
+import com.choom.app.ui.model.ArtistParser
 import com.choom.app.ui.model.MetadataDraft
 import com.choom.app.ui.model.MetadataWriteStatus
 import com.choom.app.ui.model.RepeatMode
 import com.choom.app.ui.model.ScanStatus
 import com.choom.app.ui.model.SearchCategory
+import com.choom.app.ui.model.SleepTimerMode
 import com.choom.app.ui.model.SongSortOption
 import com.choom.app.ui.model.UiAggregateStat
 import com.choom.app.ui.model.UiAlbum
 import com.choom.app.ui.model.UiArtist
 import com.choom.app.ui.model.UiLyricLine
+import com.choom.app.ui.model.UiNamedQueue
 import com.choom.app.ui.model.UiPlaylist
 import com.choom.app.ui.model.UiStorageFolder
 import com.choom.app.ui.model.UiTrack
@@ -54,6 +62,8 @@ import com.choom.app.widget.ChoomWidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,8 +74,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class ChoomAppUiState(
     val themeId: ThemeId = ThemeId.NEO_BRUTALISM,
@@ -98,10 +110,9 @@ data class ChoomAppUiState(
     val showFavoritesOnly: Boolean = false,
     val searchQuery: String = "",
     val searchCategory: SearchCategory = SearchCategory.ALL,
-    val recentSearches: List<String> = listOf("Midnight Signal", "FLAC", "Analog Youth", "Rainy Rooftops"),
+    val recentSearches: List<String> = emptyList(),
     val parsedLyrics: ParsedLyrics = LrcParser.parse(SampleCatalog.rawLrc),
     val rawLyricsText: String = SampleCatalog.rawLrc,
-    val lyricsAutoFollow: Boolean = true,
     val activeLyricIndex: Int = 2,
     val metadataDraft: MetadataDraft? = null,
     val metadataWriteStatus: MetadataWriteStatus = MetadataWriteStatus.Idle,
@@ -122,8 +133,25 @@ data class ChoomAppUiState(
     val playbackSpeed: Float = 1.0f,
     val excludedFolderPatterns: Set<String> = emptySet(),
     val trackStatsById: Map<String, UiTrackStat> = emptyMap(),
-    val backupFrequency: BackupFrequency = BackupFrequency.WEEKLY
+    val backupFrequency: BackupFrequency = BackupFrequency.WEEKLY,
+    val queues: List<UiNamedQueue> = listOf(
+        UiNamedQueue(
+            id = NamedQueueEntity.DEFAULT_QUEUE_ID,
+            name = NamedQueueEntity.DEFAULT_QUEUE_NAME,
+            trackIds = SampleCatalog.tracks.take(6).map { it.id },
+            currentIndex = 0,
+            isActive = true
+        )
+    ),
+    val selectedQueueId: String = NamedQueueEntity.DEFAULT_QUEUE_ID,
+    val sleepTimer: SleepTimerMode = SleepTimerMode.Off,
+    val mediaVolumeFraction: Float = 0.75f
 ) {
+    val activeQueue: UiNamedQueue?
+        get() = queues.firstOrNull { it.isActive } ?: queues.firstOrNull()
+
+    val viewedQueue: UiNamedQueue?
+        get() = queues.firstOrNull { it.id == selectedQueueId } ?: activeQueue
     val currentTrack: UiTrack?
         get() = tracks.firstOrNull { it.id == currentTrackId } ?: tracks.firstOrNull()
 
@@ -147,15 +175,23 @@ class ChoomUiViewModel @Inject constructor(
     private val playbackController: PlaybackController,
     private val audioEffectsManager: AudioEffectsManager,
     private val embeddedMetadataWriter: EmbeddedMetadataWriter,
-    private val backupManager: ChoomBackupManager
+    private val backupManager: ChoomBackupManager,
+    private val backupScheduler: ChoomBackupScheduler,
+    private val queueDao: QueueDao
 ) : ViewModel() {
 
     private var inspectedBackupRaw: String? = null
+    private val audioManager: AudioManager? = appContext.getSystemService(AudioManager::class.java)
+    private var sleepTimerJob: Job? = null
+    private var sleepTimerTargetTrackId: String? = null
 
     private val _pendingWritePermission = MutableStateFlow<IntentSender?>(null)
     val pendingWritePermission: StateFlow<IntentSender?> = _pendingWritePermission.asStateFlow()
 
     private val selectedStatsPeriod = MutableStateFlow(StatsPeriod.ALL_TIME)
+    private val sleepTimerFlow = MutableStateFlow<SleepTimerMode>(SleepTimerMode.Off)
+    private val selectedQueueIdFlow = MutableStateFlow(NamedQueueEntity.DEFAULT_QUEUE_ID)
+    private val mediaVolumeFlow = MutableStateFlow(readSystemVolumeFraction())
 
     private val _uiState = MutableStateFlow(
         ChoomAppUiState(
@@ -190,7 +226,30 @@ class ChoomUiViewModel @Inject constructor(
             libraryRepository.ensureDefaultMediaStoreSource()
         }
 
+        viewModelScope.launch {
+            appPreferences.state
+                .map { it.backupFrequency }
+                .distinctUntilChanged()
+                .collect { frequency ->
+                    backupScheduler.schedule(frequency)
+                }
+        }
+
         val currentTrackIdFlow = _uiState.map { it.currentTrackId }.distinctUntilChanged()
+
+        viewModelScope.launch {
+            currentTrackIdFlow.collect { newTrackId ->
+                if (sleepTimerFlow.value is SleepTimerMode.EndOfTrack &&
+                    sleepTimerTargetTrackId != null &&
+                    newTrackId.isNotEmpty() &&
+                    newTrackId != sleepTimerTargetTrackId
+                ) {
+                    sleepTimerTargetTrackId = null
+                    sleepTimerFlow.value = SleepTimerMode.Off
+                    playbackController.pausePlayback()
+                }
+            }
+        }
 
         viewModelScope.launch {
             _uiState
@@ -258,12 +317,23 @@ class ChoomUiViewModel @Inject constructor(
                 }
             }
 
-            combine(libraryFlow, orgFlow, audioEffectsManager.state) { core, org, effects ->
-                Triple(core, org, effects)
+            val extrasFlow = combine(
+                audioEffectsManager.state,
+                queueDao.observeAllQueues(),
+                selectedQueueIdFlow,
+                sleepTimerFlow,
+                mediaVolumeFlow
+            ) { effects, namedQueues, selectedQueueId, sleepTimer, mediaVolume ->
+                ExtrasSnapshot(effects, namedQueues, selectedQueueId, sleepTimer, mediaVolume)
             }
-                .collect { (core, org, effects) ->
+
+            combine(libraryFlow, orgFlow, extrasFlow) { core, org, extras ->
+                Triple(core, org, extras)
+            }
+                .collect { (core, org, extras) ->
+                    val effects = extras.effects
                     latestDbTracks = core.tracks
-                    playbackController.updateCatalog(core.tracks, core.prefs.restoreQueueOnLaunch)
+                    playbackController.updateCatalog(core.tracks, true)
 
                     val uiTracks = core.tracks.mapIndexed { index, row -> row.toUiTrack(index + 1) }
                     val uiTracksById = uiTracks.associateBy { it.id }
@@ -292,12 +362,15 @@ class ChoomUiViewModel @Inject constructor(
                         )
                     }
                     val topArtists = topTracks
-                        .groupBy { it.track.artist }
+                        .flatMap { stat ->
+                            ArtistParser.splitArtists(stat.track.artist).map { artistName -> artistName to stat }
+                        }
+                        .groupBy { it.first }
                         .map { (artist, entries) ->
                             UiAggregateStat(
                                 name = artist,
-                                playCount = entries.sumOf { it.playCount },
-                                totalListenedMs = entries.sumOf { it.totalListenedMs }
+                                playCount = entries.sumOf { it.second.playCount },
+                                totalListenedMs = entries.sumOf { it.second.totalListenedMs }
                             )
                         }
                         .sortedWith(compareByDescending<UiAggregateStat> { it.playCount }.thenByDescending { it.totalListenedMs })
@@ -314,14 +387,46 @@ class ChoomUiViewModel @Inject constructor(
                         .sortedWith(compareByDescending<UiAggregateStat> { it.playCount }.thenByDescending { it.totalListenedMs })
                         .take(10)
 
+                    val playbackQueue = core.playback.queueTrackIds.filter { qId -> uiTracksById.containsKey(qId) }
+                    val resolvedPlaybackQueue = playbackQueue.ifEmpty {
+                        uiTracks.take(25).map { it.id }
+                    }
+                    syncActiveNamedQueueIfNeeded(extras.namedQueues, resolvedPlaybackQueue, core.playback.currentTrackId)
+
+                    val uiQueues = if (extras.namedQueues.isEmpty()) {
+                        listOf(
+                            UiNamedQueue(
+                                id = NamedQueueEntity.DEFAULT_QUEUE_ID,
+                                name = NamedQueueEntity.DEFAULT_QUEUE_NAME,
+                                trackIds = resolvedPlaybackQueue,
+                                currentIndex = resolvedPlaybackQueue.indexOf(core.playback.currentTrackId).coerceAtLeast(0),
+                                isActive = true
+                            )
+                        )
+                    } else {
+                        extras.namedQueues.map { entity ->
+                            val parsedIds = PlaybackPolicy.deserializeTrackIds(entity.trackIdsSerialized)
+                                .filter { uiTracksById.containsKey(it) }
+                            val trackList = if (entity.isActive && playbackQueue.isNotEmpty()) playbackQueue else parsedIds
+                            UiNamedQueue(
+                                id = entity.id,
+                                name = entity.name,
+                                trackIds = trackList,
+                                currentIndex = entity.currentIndex.coerceIn(0, (trackList.size - 1).coerceAtLeast(0)),
+                                isActive = entity.isActive
+                            )
+                        }
+                    }
+                    val resolvedSelectedQueueId = if (uiQueues.any { it.id == extras.selectedQueueId }) {
+                        extras.selectedQueueId
+                    } else {
+                        uiQueues.firstOrNull { it.isActive }?.id ?: uiQueues.first().id
+                    }
+
                     _uiState.update { prev ->
-                        val playbackQueue = core.playback.queueTrackIds
-                        val resolvedQueue = playbackQueue
-                            .filter { qId -> uiTracks.any { it.id == qId } }
-                            .ifEmpty {
-                                prev.queueTrackIds.filter { qId -> uiTracks.any { it.id == qId } }
-                                    .ifEmpty { uiTracks.take(25).map { it.id } }
-                            }
+                        val resolvedQueue = resolvedPlaybackQueue.ifEmpty {
+                            prev.queueTrackIds.filter { qId -> uiTracks.any { it.id == qId } }
+                        }
 
                         val resolvedCurrentId = when {
                             core.playback.currentTrackId.isNotEmpty() &&
@@ -333,7 +438,7 @@ class ChoomUiViewModel @Inject constructor(
                             else -> uiTracks.firstOrNull()?.id.orEmpty()
                         }
 
-                        val activeLyricIdx = if (prev.lyricsAutoFollow && prev.parsedLyrics is ParsedLyrics.Timed) {
+                        val activeLyricIdx = if (prev.parsedLyrics is ParsedLyrics.Timed) {
                             prev.parsedLyrics.lines
                                 .indexOfLast { it.timestampMs <= core.playback.positionMs }
                                 .coerceAtLeast(0)
@@ -344,11 +449,12 @@ class ChoomUiViewModel @Inject constructor(
                         prev.copy(
                             themeId = core.prefs.themeId,
                             onboardingSeen = core.prefs.onboardingSeen,
-                            restoreQueueOnLaunch = core.prefs.restoreQueueOnLaunch,
+                            restoreQueueOnLaunch = true,
                             artworkAmbienceEnabled = core.prefs.artworkAmbienceEnabled,
                             lastBackupLabel = core.prefs.lastBackupLabel,
                             backupFrequency = core.prefs.backupFrequency,
                             excludedFolderPatterns = core.prefs.excludedFolderPatterns,
+                            recentSearches = core.prefs.searchHistory,
                             tracks = uiTracks,
                             albums = uiAlbums,
                             artists = uiArtists,
@@ -364,6 +470,10 @@ class ChoomUiViewModel @Inject constructor(
                             topAlbumStats = topAlbums,
                             trackStatsById = topTracks.associateBy { it.track.id },
                             audioEffects = effects,
+                            queues = uiQueues,
+                            selectedQueueId = resolvedSelectedQueueId,
+                            sleepTimer = extras.sleepTimer,
+                            mediaVolumeFraction = extras.mediaVolume,
                             currentTrackId = resolvedCurrentId,
                             queueTrackIds = resolvedQueue,
                             isPlaying = core.playback.isPlaying,
@@ -427,7 +537,214 @@ class ChoomUiViewModel @Inject constructor(
 
     fun setBackupFrequency(frequency: BackupFrequency) {
         _uiState.update { it.copy(backupFrequency = frequency) }
-        viewModelScope.launch { appPreferences.setBackupFrequency(frequency) }
+        viewModelScope.launch {
+            appPreferences.setBackupFrequency(frequency)
+            backupScheduler.schedule(frequency)
+        }
+    }
+
+    fun selectViewedQueue(queueId: String) {
+        selectedQueueIdFlow.value = queueId
+        _uiState.update { it.copy(selectedQueueId = queueId) }
+    }
+
+    fun activateQueue(queueId: String, startTrackId: String? = null) {
+        val target = _uiState.value.queues.firstOrNull { it.id == queueId } ?: return
+        selectedQueueIdFlow.value = queueId
+        val byId = latestDbTracks.associateBy { it.id }
+        val playable = target.trackIds.mapNotNull { byId[it] }
+        viewModelScope.launch {
+            val all = queueDao.getAllQueues()
+            val now = System.currentTimeMillis()
+            val updated = all.map { entity ->
+                entity.copy(
+                    isActive = entity.id == queueId,
+                    updatedAt = if (entity.id == queueId) now else entity.updatedAt
+                )
+            }
+            if (updated.isNotEmpty()) queueDao.upsertQueues(updated)
+        }
+        if (playable.isNotEmpty()) {
+            val startId = startTrackId?.takeIf { id -> playable.any { it.id == id } } ?: playable.first().id
+            playbackController.playQueue(playable, startId)
+        }
+    }
+
+    fun createQueue(customName: String? = null) {
+        viewModelScope.launch {
+            val existing = queueDao.getAllQueues()
+            val resolvedName = customName?.trim()?.takeIf { it.isNotEmpty() } ?: nextQueueLetter(existing)
+            val now = System.currentTimeMillis()
+            val seedIds = _uiState.value.tracks.take(25).map { it.id }
+            val newId = "queue-${UUID.randomUUID()}"
+            val entity = NamedQueueEntity(
+                id = newId,
+                name = resolvedName,
+                trackIdsSerialized = PlaybackPolicy.serializeTrackIds(seedIds),
+                currentIndex = 0,
+                isActive = existing.isEmpty(),
+                createdAt = now,
+                updatedAt = now
+            )
+            queueDao.upsertQueue(entity)
+            selectedQueueIdFlow.value = newId
+        }
+    }
+
+    fun renameQueue(queueId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val current = queueDao.getQueue(queueId) ?: return@launch
+            queueDao.upsertQueue(current.copy(name = trimmed, updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    fun deleteQueue(queueId: String) {
+        viewModelScope.launch {
+            val all = queueDao.getAllQueues()
+            if (all.size <= 1) return@launch
+            val target = all.firstOrNull { it.id == queueId } ?: return@launch
+            queueDao.deleteQueue(queueId)
+            val remaining = all.filterNot { it.id == queueId }
+            val fallback = remaining.first()
+            if (target.isActive && remaining.isNotEmpty()) {
+                queueDao.upsertQueue(fallback.copy(isActive = true, updatedAt = System.currentTimeMillis()))
+                val byId = latestDbTracks.associateBy { it.id }
+                val playable = PlaybackPolicy.deserializeTrackIds(fallback.trackIdsSerialized).mapNotNull { byId[it] }
+                if (playable.isNotEmpty()) {
+                    playbackController.playQueue(playable, playable.first().id)
+                }
+            }
+            if (selectedQueueIdFlow.value == queueId) {
+                selectedQueueIdFlow.value = fallback.id
+            }
+        }
+    }
+
+    fun moveQueueItemInQueue(queueId: String, fromIndex: Int, toIndex: Int) {
+        val queue = _uiState.value.queues.firstOrNull { it.id == queueId } ?: return
+        if (fromIndex !in queue.trackIds.indices || toIndex !in queue.trackIds.indices || fromIndex == toIndex) {
+            return
+        }
+        if (queue.isActive) {
+            playbackController.moveQueueItem(fromIndex, toIndex)
+            return
+        }
+        val mutable = queue.trackIds.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        viewModelScope.launch {
+            val entity = queueDao.getQueue(queueId) ?: return@launch
+            queueDao.upsertQueue(
+                entity.copy(
+                    trackIdsSerialized = PlaybackPolicy.serializeTrackIds(mutable),
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun removeFromQueueInQueue(queueId: String, trackId: String) {
+        val queue = _uiState.value.queues.firstOrNull { it.id == queueId } ?: return
+        if (queue.isActive) {
+            playbackController.removeFromQueue(trackId)
+            return
+        }
+        val updated = queue.trackIds.filterNot { it == trackId }
+        viewModelScope.launch {
+            val entity = queueDao.getQueue(queueId) ?: return@launch
+            queueDao.upsertQueue(
+                entity.copy(
+                    trackIdsSerialized = PlaybackPolicy.serializeTrackIds(updated),
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun clearQueueInQueue(queueId: String) {
+        val queue = _uiState.value.queues.firstOrNull { it.id == queueId } ?: return
+        if (queue.isActive) {
+            playbackController.clearUpcoming()
+            return
+        }
+        viewModelScope.launch {
+            val entity = queueDao.getQueue(queueId) ?: return@launch
+            queueDao.upsertQueue(
+                entity.copy(
+                    trackIdsSerialized = "",
+                    currentIndex = 0,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun playAllSongs(shuffle: Boolean = false) {
+        if (latestDbTracks.isEmpty()) return
+        val ordered = if (shuffle) latestDbTracks.shuffled() else latestDbTracks
+        playbackController.playQueue(ordered, ordered.first().id)
+    }
+
+    fun playFavoriteSongs(shuffle: Boolean = false) {
+        val favs = latestDbTracks.filter { it.isFavorite }
+        if (favs.isEmpty()) return
+        val ordered = if (shuffle) favs.shuffled() else favs
+        playbackController.playQueue(ordered, ordered.first().id)
+    }
+
+    fun setSleepTimerMinutes(minutes: Int) {
+        sleepTimerJob?.cancel()
+        sleepTimerTargetTrackId = null
+        if (minutes <= 0) {
+            sleepTimerFlow.value = SleepTimerMode.Off
+            return
+        }
+        val totalSeconds = minutes * 60
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = totalSeconds
+            while (remaining > 0) {
+                sleepTimerFlow.value = SleepTimerMode.Countdown(remaining)
+                delay(1_000L)
+                remaining--
+            }
+            sleepTimerFlow.value = SleepTimerMode.Off
+            playbackController.pausePlayback()
+        }
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        sleepTimerJob?.cancel()
+        val currentId = _uiState.value.currentTrackId.ifEmpty { null }
+        sleepTimerTargetTrackId = currentId
+        sleepTimerFlow.value = if (currentId != null) SleepTimerMode.EndOfTrack else SleepTimerMode.Off
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerTargetTrackId = null
+        sleepTimerFlow.value = SleepTimerMode.Off
+    }
+
+    fun setMediaVolume(fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        val mgr = audioManager ?: return
+        val max = mgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val targetStep = (clamped * max).roundToInt().coerceIn(0, max)
+        runCatching { mgr.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0) }
+        mediaVolumeFlow.value = readSystemVolumeFraction()
+    }
+
+    fun refreshMediaVolume() {
+        mediaVolumeFlow.value = readSystemVolumeFraction()
+    }
+
+    private fun readSystemVolumeFraction(): Float {
+        val mgr = audioManager ?: return 0.75f
+        val max = mgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = mgr.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+        return current.toFloat() / max.toFloat()
     }
 
     fun playTrack(trackId: String) {
@@ -500,10 +817,6 @@ class ChoomUiViewModel @Inject constructor(
 
     fun retryPlayback() = playbackController.retryCurrent()
 
-    fun toggleLyricsAutoFollow() {
-        _uiState.update { it.copy(lyricsAutoFollow = !it.lyricsAutoFollow) }
-    }
-
     fun toggleShuffle() = playbackController.toggleShuffle()
 
     fun cycleRepeatMode() = playbackController.cycleRepeatMode()
@@ -533,6 +846,20 @@ class ChoomUiViewModel @Inject constructor(
 
     fun updateSearchQuery(query: String) = _uiState.update { it.copy(searchQuery = query) }
 
+    fun submitSearchQuery(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch { appPreferences.addSearchHistory(clean) }
+    }
+
+    fun removeSearchHistoryItem(query: String) {
+        viewModelScope.launch { appPreferences.removeSearchHistory(query) }
+    }
+
+    fun clearSearchHistory() {
+        viewModelScope.launch { appPreferences.clearSearchHistory() }
+    }
+
     fun setSearchCategory(category: SearchCategory) = _uiState.update { it.copy(searchCategory = category) }
 
     fun playAlbum(albumTitle: String, shuffle: Boolean = false) {
@@ -546,8 +873,8 @@ class ChoomUiViewModel @Inject constructor(
     }
 
     fun playArtist(artistName: String, shuffle: Boolean = false) {
-        val queueTracks = latestDbTracks.filter {
-            (it.artist ?: "Unknown artist").equals(artistName, ignoreCase = true)
+        val queueTracks = latestDbTracks.filter { track ->
+            ArtistParser.splitArtists(track.artist).any { it.equals(artistName, ignoreCase = true) }
         }
         if (queueTracks.isNotEmpty()) {
             val ordered = if (shuffle) queueTracks.shuffled() else queueTracks
@@ -954,6 +1281,63 @@ class ChoomUiViewModel @Inject constructor(
         }
     }
 
+    private data class ExtrasSnapshot(
+        val effects: AudioEffectsState,
+        val namedQueues: List<NamedQueueEntity>,
+        val selectedQueueId: String,
+        val sleepTimer: SleepTimerMode,
+        val mediaVolume: Float
+    )
+
+    private fun nextQueueLetter(existing: List<NamedQueueEntity>): String {
+        val usedNames = existing.map { it.name.trim().uppercase() }.toSet()
+        for (ch in 'A'..'Z') {
+            val candidate = ch.toString()
+            if (candidate !in usedNames) return candidate
+        }
+        return "Queue ${existing.size + 1}"
+    }
+
+    private fun syncActiveNamedQueueIfNeeded(
+        existing: List<NamedQueueEntity>,
+        playbackQueueIds: List<String>,
+        currentTrackId: String
+    ) {
+        if (playbackQueueIds.isEmpty()) return
+        val serialized = PlaybackPolicy.serializeTrackIds(playbackQueueIds)
+        val currentIdx = playbackQueueIds.indexOf(currentTrackId).coerceAtLeast(0)
+        val now = System.currentTimeMillis()
+        if (existing.isEmpty()) {
+            viewModelScope.launch {
+                queueDao.upsertQueue(
+                    NamedQueueEntity(
+                        id = NamedQueueEntity.DEFAULT_QUEUE_ID,
+                        name = NamedQueueEntity.DEFAULT_QUEUE_NAME,
+                        trackIdsSerialized = serialized,
+                        currentIndex = currentIdx,
+                        isActive = true,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+            }
+            return
+        }
+        val active = existing.firstOrNull { it.isActive } ?: existing.first()
+        if (active.trackIdsSerialized != serialized || active.currentIndex != currentIdx || !active.isActive) {
+            viewModelScope.launch {
+                queueDao.upsertQueue(
+                    active.copy(
+                        trackIdsSerialized = serialized,
+                        currentIndex = currentIdx,
+                        isActive = true,
+                        updatedAt = now
+                    )
+                )
+            }
+        }
+    }
+
     private data class CoreSnapshot(
         val prefs: com.choom.app.core.datastore.AppPreferencesState,
         val tracks: List<TrackWithPrimaryLocation>,
@@ -1034,14 +1418,21 @@ class ChoomUiViewModel @Inject constructor(
             }
             .sortedBy { it.title }
 
-    private fun deriveArtists(tracks: List<UiTrack>): List<UiArtist> =
-        tracks.groupBy { it.artist }
-            .entries
+    private fun deriveArtists(tracks: List<UiTrack>): List<UiArtist> {
+        val grouped = linkedMapOf<String, Pair<String, MutableList<UiTrack>>>()
+        tracks.forEach { track ->
+            ArtistParser.splitArtists(track.artist).forEach { artistName ->
+                val key = artistName.lowercase()
+                val entry = grouped.getOrPut(key) { artistName to mutableListOf() }
+                entry.second.add(track)
+            }
+        }
+        return grouped.values
             .map { (artistName, artistTracks) ->
                 val albumCount = artistTracks.map { it.album }.distinct().size
                 val first = artistTracks.first()
                 UiArtist(
-                    id = "art-${abs(artistName.hashCode())}",
+                    id = "art-${abs(artistName.lowercase().hashCode())}",
                     name = artistName,
                     albumCount = albumCount,
                     trackCount = artistTracks.size,
@@ -1049,7 +1440,8 @@ class ChoomUiViewModel @Inject constructor(
                     artworkUri = first.artworkUri
                 )
             }
-            .sortedBy { it.name }
+            .sortedBy { it.name.lowercase() }
+    }
 }
 
 private object SampleCatalog {

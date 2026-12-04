@@ -45,8 +45,20 @@ class AppPreferencesTest {
         val updated = prefs.state.first()
         assertEquals(ThemeId.CYBERPUNK, updated.themeId)
         assertTrue(updated.onboardingSeen)
-        assertFalse(updated.restoreQueueOnLaunch)
+        assertTrue(updated.restoreQueueOnLaunch)
         assertFalse(updated.artworkAmbienceEnabled)
         assertEquals(BackupFrequency.DAILY, updated.backupFrequency)
+        assertTrue(updated.searchHistory.isEmpty())
+
+        prefs.addSearchHistory("Analog Youth")
+        prefs.addSearchHistory("Midnight Signal")
+        prefs.addSearchHistory("analog youth")
+        assertEquals(listOf("analog youth", "Midnight Signal"), prefs.state.first().searchHistory)
+
+        prefs.removeSearchHistory("Midnight Signal")
+        assertEquals(listOf("analog youth"), prefs.state.first().searchHistory)
+
+        prefs.clearSearchHistory()
+        assertTrue(prefs.state.first().searchHistory.isEmpty())
     }
 }

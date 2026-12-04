@@ -4,7 +4,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import com.choom.app.MainActivity
 import com.choom.app.core.datastore.AppPreferences
@@ -39,16 +38,15 @@ class ChoomNavHostSmokeTest {
     }
 
     @Test
-    fun onboardingNavigatesToHomeAndThemeSwitchesInSettings() {
+    fun onboardingNavigatesToPlayingAndThemeSwitchesInSettings() {
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.onNodeWithText("CHOOM").assertIsDisplayed()
             composeRule.onNodeWithText("Next").performClick()
             composeRule.onNodeWithText("Next").performClick()
-            composeRule.onNodeWithText("Next").performClick()
-            composeRule.onNodeWithText("Next").performClick()
             composeRule.onNodeWithText("Continue to library").performClick()
-            composeRule.onNodeWithText("Recently played").assertIsDisplayed()
+            composeRule.onNodeWithText("Queue").assertIsDisplayed()
 
+            composeRule.onNodeWithText("Menu").performClick()
             composeRule.onNodeWithText("Settings").performClick()
             composeRule.onNodeWithText("Appearance").performClick()
             composeRule.onNodeWithText("Visual identity").assertIsDisplayed()

@@ -77,7 +77,6 @@ fun SettingsScreen(
     state: ChoomAppUiState,
     hasAudioPermission: Boolean,
     onSelectTheme: (ThemeId) -> Unit,
-    onToggleRestoreQueue: (Boolean) -> Unit,
     onToggleArtworkAmbience: (Boolean) -> Unit,
     onToggleScan: () -> Unit,
     onRequestAudioPermission: () -> Unit,
@@ -90,6 +89,7 @@ fun SettingsScreen(
     onRemoveExcludedFolder: (String) -> Unit = {},
     hasUnrestrictedBatteryAccess: Boolean = true,
     onRequestBatteryOptimization: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tokens = ChoomTheme.tokens
@@ -117,18 +117,35 @@ fun SettingsScreen(
     ) {
         item {
             if (activeSection == SettingsSection.MENU) {
-                Column(verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space1)) {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = tokens.colors.textPrimary,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    Text(
-                        text = "Organized by theme, library storage, audio, stats, and backups.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.colors.textSecondary
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)
+                ) {
+                    if (onBack != null) {
+                        ChoomIconButton(
+                            onClick = onBack,
+                            outlined = tokens.elevation.usesHardShadow
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back"
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space1)) {
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = tokens.colors.textPrimary,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            text = "Organized by theme, library storage, audio, stats, and backups.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.colors.textSecondary
+                        )
+                    }
                 }
             } else {
                 Row(
@@ -176,11 +193,15 @@ fun SettingsScreen(
                     )
                 }
                 item {
-                    val batteryText = if (hasUnrestrictedBatteryAccess) "Battery unrestricted" else "Battery restricted"
+                    val subtitle = buildString {
+                        append(eqSummary)
+                        if (!hasUnrestrictedBatteryAccess) append(" · Battery restricted")
+                        append(" · Queue restore always on")
+                    }
                     SettingsMenuRow(
                         icon = Icons.Outlined.Tune,
                         title = "Playback & audio effects",
-                        subtitle = "Restore queue ${if (state.restoreQueueOnLaunch) "on" else "off"} · $eqSummary · $batteryText",
+                        subtitle = subtitle,
                         badgeText = if (!hasUnrestrictedBatteryAccess) "Action" else null,
                         onClick = { activeSection = SettingsSection.PLAYBACK }
                     )
@@ -347,34 +368,30 @@ fun SettingsScreen(
             }
 
             SettingsSection.PLAYBACK -> {
-                item {
-                    ChoomCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                if (!hasUnrestrictedBatteryAccess) {
+                    item {
+                        ChoomCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Unrestricted battery access",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = tokens.colors.textPrimary
+                                )
+                                ChoomTagBadge(
+                                    text = "Restricted",
+                                    highlighted = false
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(ChoomSpacing.space1))
                             Text(
-                                text = "Unrestricted battery access",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = tokens.colors.textPrimary
+                                text = "Allow unrestricted battery usage so device managers do not force-stop background playback.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.colors.textSecondary
                             )
-                            ChoomTagBadge(
-                                text = if (hasUnrestrictedBatteryAccess) "Unrestricted" else "Restricted",
-                                highlighted = hasUnrestrictedBatteryAccess
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(ChoomSpacing.space1))
-                        Text(
-                            text = if (hasUnrestrictedBatteryAccess) {
-                                "Background playback is excluded from system battery restrictions."
-                            } else {
-                                "Allow unrestricted battery usage so device managers do not force-stop background playback."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = tokens.colors.textSecondary
-                        )
-                        if (!hasUnrestrictedBatteryAccess) {
                             Spacer(modifier = Modifier.height(ChoomSpacing.space3))
                             ChoomButton(
                                 onClick = onRequestBatteryOptimization,
@@ -388,11 +405,15 @@ fun SettingsScreen(
                 }
                 item {
                     ChoomCard {
-                        PreferenceToggleRow(
-                            title = "Restore last queue on launch",
-                            subtitle = "Reopen previous queue and playback position after process stop.",
-                            checked = state.restoreQueueOnLaunch,
-                            onCheckedChange = onToggleRestoreQueue
+                        Text(
+                            text = "Queue restore",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = tokens.colors.textPrimary
+                        )
+                        Text(
+                            text = "Your active queue and playback position are automatically restored on every launch.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.colors.textSecondary
                         )
                         Spacer(modifier = Modifier.height(ChoomSpacing.space3))
                         ChoomButton(

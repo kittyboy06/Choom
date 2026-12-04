@@ -5,24 +5,35 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.choom.app.core.design.components.ChoomButton
+import com.choom.app.core.design.components.ChoomButtonVariant
 import com.choom.app.core.design.components.ChoomCard
 import com.choom.app.core.design.components.ChoomEmptyStateCard
 import com.choom.app.core.design.components.ChoomFilterChip
@@ -46,6 +57,9 @@ fun SearchScreen(
     onPlayAlbum: (String) -> Unit = {},
     onPlayArtist: (String) -> Unit = {},
     onPlayPlaylist: (String, Boolean) -> Unit = { _, _ -> },
+    onSubmitQuery: (String) -> Unit = {},
+    onRemoveHistoryItem: (String) -> Unit = {},
+    onClearHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = ChoomTheme.tokens
@@ -138,7 +152,13 @@ fun SearchScreen(
                 }
             } else {
                 null
-            }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    if (query.isNotEmpty()) onSubmitQuery(query)
+                }
+            )
         )
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)) {
@@ -154,24 +174,71 @@ fun SearchScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 112.dp),
-            verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+            verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)
         ) {
             if (normQuery.isEmpty()) {
-                item {
-                    Text(
-                        text = "Recent queries",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = tokens.colors.textSecondary
-                    )
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)) {
-                        items(state.recentSearches) { term ->
-                            ChoomFilterChip(
-                                label = term,
-                                selected = false,
-                                onClick = { onQueryChange(term) }
+                if (state.recentSearches.isEmpty()) {
+                    item {
+                        ChoomEmptyStateCard(
+                            title = "No search history",
+                            description = "Searches you perform appear here so you can revisit them anytime."
+                        )
+                    }
+                } else {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Search history",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.colors.textSecondary
                             )
+                            ChoomButton(
+                                onClick = onClearHistory,
+                                variant = ChoomButtonVariant.OUTLINED
+                            ) {
+                                Text("Clear all")
+                            }
+                        }
+                    }
+                    items(state.recentSearches, key = { it }) { term ->
+                        ChoomCard(
+                            onClick = { onQueryChange(term) },
+                            contentPadding = PaddingValues(
+                                horizontal = ChoomSpacing.space3,
+                                vertical = ChoomSpacing.space2
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.History,
+                                    contentDescription = null,
+                                    tint = tokens.colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = term,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = tokens.colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ChoomIconButton(onClick = { onRemoveHistoryItem(term) }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "Remove $term from search history",
+                                        tint = tokens.colors.textSecondary
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -199,7 +266,12 @@ fun SearchScreen(
                         )
                     }
                     items(matchingPlaylists, key = { it.id }) { pl ->
-                        ChoomCard(modifier = Modifier.clickable { onPlayPlaylist(pl.id, false) }) {
+                        ChoomCard(
+                            modifier = Modifier.clickable {
+                                if (query.isNotEmpty()) onSubmitQuery(query)
+                                onPlayPlaylist(pl.id, false)
+                            }
+                        ) {
                             Text(
                                 text = pl.name,
                                 style = MaterialTheme.typography.titleMedium,
@@ -223,7 +295,12 @@ fun SearchScreen(
                         )
                     }
                     items(matchingArtists, key = { it.id }) { artist ->
-                        ChoomCard(modifier = Modifier.clickable { onPlayArtist(artist.name) }) {
+                        ChoomCard(
+                            modifier = Modifier.clickable {
+                                if (query.isNotEmpty()) onSubmitQuery(query)
+                                onPlayArtist(artist.name)
+                            }
+                        ) {
                             Text(
                                 text = artist.name,
                                 style = MaterialTheme.typography.titleMedium,
@@ -247,7 +324,12 @@ fun SearchScreen(
                         )
                     }
                     items(matchingAlbums, key = { it.id }) { album ->
-                        ChoomCard(modifier = Modifier.clickable { onPlayAlbum(album.title) }) {
+                        ChoomCard(
+                            modifier = Modifier.clickable {
+                                if (query.isNotEmpty()) onSubmitQuery(query)
+                                onPlayAlbum(album.title)
+                            }
+                        ) {
                             Text(
                                 text = album.title,
                                 style = MaterialTheme.typography.titleMedium,
@@ -281,7 +363,10 @@ fun SearchScreen(
                             artworkUri = track.artworkUri,
                             isPlaying = track.id == state.currentTrackId && state.isPlaying,
                             isUnavailable = track.isUnavailable,
-                            onClick = { onPlayTrack(track.id) },
+                            onClick = {
+                                if (query.isNotEmpty()) onSubmitQuery(query)
+                                onPlayTrack(track.id)
+                            },
                             onMoreClick = { onOpenTrackDetails(track.id) }
                         )
                     }

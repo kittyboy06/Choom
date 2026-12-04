@@ -12,6 +12,7 @@ import com.choom.app.core.database.dao.QueueDao
 import com.choom.app.core.database.dao.SourceDao
 import com.choom.app.core.database.dao.TrackDao
 import com.choom.app.core.database.entity.LyricsEntity
+import com.choom.app.core.database.entity.NamedQueueEntity
 import com.choom.app.core.database.entity.PlayEventEntity
 import com.choom.app.core.database.entity.PlaylistEntity
 import com.choom.app.core.database.entity.PlaylistTrackEntity
@@ -26,12 +27,13 @@ import com.choom.app.core.database.entity.TrackLocationEntity
         SourceEntity::class,
         TrackLocationEntity::class,
         QueueSnapshotEntity::class,
+        NamedQueueEntity::class,
         PlaylistEntity::class,
         PlaylistTrackEntity::class,
         PlayEventEntity::class,
         LyricsEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(ChoomTypeConverters::class)
@@ -129,6 +131,34 @@ abstract class ChoomDatabase : RoomDatabase() {
                         `updated_at` INTEGER NOT NULL,
                         PRIMARY KEY(`track_id`)
                     )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `named_queues` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `track_ids_serialized` TEXT NOT NULL,
+                        `current_index` INTEGER NOT NULL,
+                        `is_active` INTEGER NOT NULL,
+                        `created_at` INTEGER NOT NULL,
+                        `updated_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `named_queues` (
+                        `id`, `name`, `track_ids_serialized`, `current_index`, `is_active`, `created_at`, `updated_at`
+                    )
+                    SELECT 'queue-a', 'A', track_ids_serialized, current_index, 1, updated_at, updated_at
+                    FROM `queue_snapshot` WHERE id = 'active' LIMIT 1
                     """.trimIndent()
                 )
             }

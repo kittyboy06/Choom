@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -26,8 +30,8 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.Equalizer
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.choom.app.core.design.components.ChoomArtwork
 import com.choom.app.core.design.components.ChoomButton
 import com.choom.app.core.design.components.ChoomButtonVariant
+import com.choom.app.core.design.components.ChoomEmptyStateCard
 import com.choom.app.core.design.components.ChoomErrorBanner
 import com.choom.app.core.design.components.ChoomIconButton
 import com.choom.app.core.design.components.ChoomTagBadge
@@ -50,16 +55,20 @@ import com.choom.app.core.design.theme.ChoomSpacing
 import com.choom.app.core.design.theme.ChoomTheme
 import com.choom.app.ui.model.RepeatMode
 import com.choom.app.ui.state.ChoomAppUiState
+import kotlin.math.roundToInt
 
 @Composable
 fun NowPlayingScreen(
     state: ChoomAppUiState,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit = {},
+    showDismissButton: Boolean = false,
     onOpenQueue: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenMetadata: (String) -> Unit,
+    onAddToPlaylistClick: (String) -> Unit = {},
     onToggleFavorite: (String) -> Unit,
     onSeek: (Float) -> Unit,
+    onSetVolume: (Float) -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -68,33 +77,66 @@ fun NowPlayingScreen(
     onRetryPlayback: () -> Unit = {},
     onOpenAudioEffects: () -> Unit = {},
     onCyclePlaybackSpeed: () -> Unit = {},
+    onOpenPlaylistsTab: () -> Unit = {},
+    onPlayAllSongs: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = ChoomTheme.tokens
-    val track = state.currentTrack ?: return
+    val screenBackground = ChoomTheme.playingBackground
+    val track = state.currentTrack
+
+    if (track == null) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(screenBackground)
+                .padding(ChoomSpacing.space5),
+            verticalArrangement = Arrangement.Center
+        ) {
+            ChoomEmptyStateCard(
+                title = "Nothing playing yet",
+                description = "Scan your local music folders or start listening from Playlists & All Songs.",
+                actionLabel = if (state.tracks.isNotEmpty()) "Play all songs" else "Browse playlists",
+                onAction = if (state.tracks.isNotEmpty()) onPlayAllSongs else onOpenPlaylistsTab
+            )
+        }
+        return
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(tokens.colors.background)
+            .background(screenBackground)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = ChoomSpacing.space5, vertical = ChoomSpacing.space3),
-        verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space4)
+        verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
     ) {
-        // Header
+        // Header: optional back/dismiss, album title, Add to Playlist + Info
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ChoomIconButton(
-                onClick = onDismiss,
-                outlined = tokens.elevation.usesHardShadow
-            ) {
-                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Close Now Playing")
+            if (showDismissButton) {
+                ChoomIconButton(
+                    onClick = onDismiss,
+                    outlined = tokens.elevation.usesHardShadow
+                ) {
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Close Now Playing")
+                }
+            } else {
+                ChoomTagBadge(
+                    text = track.codecLabel,
+                    highlighted = true
+                )
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = ChoomSpacing.space2),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
                     text = "Playing from album",
                     style = ChoomMonoStyle,
@@ -109,17 +151,23 @@ fun NowPlayingScreen(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space1)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)) {
+                ChoomIconButton(
+                    onClick = { onAddToPlaylistClick(track.id) },
+                    outlined = tokens.elevation.usesHardShadow
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = "Add to playlist")
+                }
                 ChoomIconButton(
                     onClick = { onOpenMetadata(track.id) },
                     outlined = tokens.elevation.usesHardShadow
                 ) {
-                    Icon(Icons.Outlined.EditNote, contentDescription = "Track details and metadata")
+                    Icon(Icons.Outlined.Info, contentDescription = "Track info and metadata")
                 }
             }
         }
 
-        // Artwork Stage (the centerpiece visual moment)
+        // Cover art
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -133,7 +181,7 @@ fun NowPlayingScreen(
                 emphasized = true,
                 showAmbientBackdrop = state.artworkAmbienceEnabled,
                 modifier = Modifier
-                    .fillMaxWidth(0.86f)
+                    .fillMaxWidth(0.82f)
                     .aspectRatio(1f)
             )
         }
@@ -147,7 +195,7 @@ fun NowPlayingScreen(
             )
         }
 
-        // Metadata row
+        // Title, artist, favorite
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -172,33 +220,25 @@ fun NowPlayingScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2),
-                verticalAlignment = Alignment.CenterVertically
+            Spacer(modifier = Modifier.size(ChoomSpacing.space2))
+            ChoomIconButton(
+                onClick = { onToggleFavorite(track.id) },
+                selected = track.isFavorite,
+                outlined = tokens.elevation.usesHardShadow
             ) {
-                ChoomTagBadge(
-                    text = track.codecLabel,
-                    highlighted = true
+                Icon(
+                    imageVector = if (track.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    contentDescription = if (track.isFavorite) "Remove favorite" else "Mark favorite",
+                    tint = if (track.isFavorite && tokens.isDark) {
+                        tokens.colors.actionSecondary
+                    } else {
+                        tokens.colors.textPrimary
+                    }
                 )
-                ChoomIconButton(
-                    onClick = { onToggleFavorite(track.id) },
-                    selected = track.isFavorite,
-                    outlined = tokens.elevation.usesHardShadow
-                ) {
-                    Icon(
-                        imageVector = if (track.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = if (track.isFavorite) "Remove favorite" else "Mark favorite",
-                        tint = if (track.isFavorite && tokens.isDark) {
-                            tokens.colors.actionSecondary
-                        } else {
-                            tokens.colors.textPrimary
-                        }
-                    )
-                }
             }
         }
 
-        // Scrubber & tabular timestamps
+        // Scrubber & timestamps
         Column(modifier = Modifier.fillMaxWidth()) {
             Slider(
                 value = state.playbackProgress,
@@ -226,7 +266,7 @@ fun NowPlayingScreen(
             }
         }
 
-        // Transport controls
+        // Transport controls (Shuffle, Prev, Play/Pause, Next, Repeat)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -287,17 +327,51 @@ fun NowPlayingScreen(
             }
         }
 
-        // Bottom actions: Lyrics, Queue, Output route
+        // Media Volume control
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)
+        ) {
+            val volIcon = when {
+                state.mediaVolumeFraction <= 0.01f -> Icons.AutoMirrored.Filled.VolumeOff
+                state.mediaVolumeFraction < 0.5f -> Icons.AutoMirrored.Filled.VolumeDown
+                else -> Icons.AutoMirrored.Filled.VolumeUp
+            }
+            Icon(
+                imageVector = volIcon,
+                contentDescription = "Volume",
+                tint = tokens.colors.textSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+            Slider(
+                value = state.mediaVolumeFraction.coerceIn(0f, 1f),
+                onValueChange = onSetVolume,
+                modifier = Modifier.weight(1f),
+                colors = SliderDefaults.colors(
+                    thumbColor = tokens.colors.actionSecondary,
+                    activeTrackColor = tokens.colors.actionSecondary,
+                    inactiveTrackColor = tokens.colors.surfaceAlt
+                )
+            )
+            Text(
+                text = "${(state.mediaVolumeFraction * 100f).roundToInt()}%",
+                style = ChoomMonoStyle,
+                color = tokens.colors.textSecondary
+            )
+        }
+
+        // Utility row: Lyrics, Queue, Equalizer, Speed
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)
         ) {
             ChoomButton(
                 onClick = onOpenLyrics,
                 variant = ChoomButtonVariant.OUTLINED,
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Outlined.Lyrics, contentDescription = null)
+                Icon(Icons.Outlined.Lyrics, contentDescription = null, modifier = Modifier.size(16.dp))
                 Text("Lyrics")
             }
             ChoomButton(
@@ -305,29 +379,25 @@ fun NowPlayingScreen(
                 variant = ChoomButtonVariant.OUTLINED,
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.AutoMirrored.Outlined.QueueMusic, contentDescription = null)
+                Icon(Icons.AutoMirrored.Outlined.QueueMusic, contentDescription = null, modifier = Modifier.size(16.dp))
                 Text("Queue (${state.queueTrackIds.size})")
             }
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+            horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)
         ) {
             ChoomButton(
                 onClick = onOpenAudioEffects,
                 variant = ChoomButtonVariant.OUTLINED,
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Headphones,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                val eqBadge = if (state.audioEffects.bypassEnabled) "EQ Bypassed" else {
-                    state.audioEffects.profiles.firstOrNull { it.id == state.audioEffects.activeProfileId }?.name ?: "Effects"
+                Icon(Icons.Outlined.Equalizer, contentDescription = null, modifier = Modifier.size(16.dp))
+                val eqBadge = if (state.audioEffects.bypassEnabled) "EQ Off" else {
+                    state.audioEffects.profiles.firstOrNull { it.id == state.audioEffects.activeProfileId }?.name ?: "Equalizer"
                 }
-                Text("${state.outputRouteLabel} · $eqBadge")
+                Text("Equalizer · $eqBadge", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             ChoomButton(
                 onClick = onCyclePlaybackSpeed,

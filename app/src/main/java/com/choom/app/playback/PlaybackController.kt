@@ -316,6 +316,15 @@ class PlaybackController @Inject constructor(
         }
     }
 
+    fun pausePlayback() {
+        withController { controller ->
+            if (controller.isPlaying) {
+                controller.pause()
+                syncFromPlayer()
+            }
+        }
+    }
+
     fun skipNext() {
         withController { controller ->
             _state.update { it.copy(playbackError = null) }

@@ -24,7 +24,6 @@ import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,10 +51,8 @@ import com.choom.app.core.design.theme.ThemeId
 
 private enum class OnboardingStep(val title: String) {
     WELCOME("Welcome"),
-    STORAGE("Storage access"),
-    NOTIFICATIONS("Notifications"),
-    BATTERY("Battery access"),
-    BACKUP("Backup & playback")
+    PERMISSIONS("Permissions"),
+    BACKUP("Automatic backup")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -65,14 +62,12 @@ fun OnboardingScreen(
     hasAudioPermission: Boolean,
     hasNotificationPermission: Boolean = true,
     hasUnrestrictedBatteryAccess: Boolean = true,
-    restoreQueueOnLaunch: Boolean = true,
     backupFrequency: BackupFrequency = BackupFrequency.WEEKLY,
     onSelectTheme: (ThemeId) -> Unit,
     onRequestAudioPermission: () -> Unit,
     onRequestNotificationPermission: () -> Unit = {},
     onRequestBatteryOptimization: () -> Unit = {},
     onAddFolderClick: () -> Unit,
-    onToggleRestoreQueue: (Boolean) -> Unit = {},
     onSelectBackupFrequency: (BackupFrequency) -> Unit = {},
     onContinueToLibrary: () -> Unit,
     modifier: Modifier = Modifier
@@ -95,7 +90,6 @@ fun OnboardingScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space4)
         ) {
-            // Step indicator bar
             Column(verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -151,7 +145,7 @@ fun OnboardingScreen(
                         )
                         Spacer(modifier = Modifier.height(ChoomSpacing.space1))
                         Text(
-                            text = "Neo-Brutalism is active by default. You can switch anytime in Settings without interrupting playback.",
+                            text = "Neo-Brutalism is active by default and adapts highlights smoothly to each song's cover art. Switch anytime in Settings.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.colors.textSecondary
                         )
@@ -174,19 +168,20 @@ fun OnboardingScreen(
                     }
                 }
 
-                OnboardingStep.STORAGE -> {
+                OnboardingStep.PERMISSIONS -> {
                     Text(
-                        text = "Storage permission",
+                        text = "Permissions",
                         style = MaterialTheme.typography.displayMedium,
                         color = tokens.colors.textPrimary,
                         modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = "Allow audio access so CHOOM can index songs from shared device storage, or choose dedicated music folders directly.",
+                        text = "Grant storage, notification, and unrestricted battery permissions so CHOOM scans your library, shows playback controls, and keeps playing without getting force-stopped.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = tokens.colors.textSecondary
                     )
 
+                    // Audio storage permission
                     ChoomCard(emphasized = true) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -203,9 +198,9 @@ fun OnboardingScreen(
                                 highlighted = hasAudioPermission
                             )
                         }
-                        Spacer(modifier = Modifier.height(ChoomSpacing.space2))
+                        Spacer(modifier = Modifier.height(ChoomSpacing.space1))
                         Text(
-                            text = "Used strictly to scan and play local audio tracks on this device.",
+                            text = "Scans and plays audio stored on your device, or pick dedicated folders.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.colors.textSecondary
                         )
@@ -231,29 +226,16 @@ fun OnboardingScreen(
                             }
                         }
                     }
-                }
 
-                OnboardingStep.NOTIFICATIONS -> {
-                    Text(
-                        text = "Notification permission",
-                        style = MaterialTheme.typography.displayMedium,
-                        color = tokens.colors.textPrimary,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    Text(
-                        text = "Playback notifications keep play/pause, track skips, and lock-screen controls visible while listening in the background.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = tokens.colors.textSecondary
-                    )
-
-                    ChoomCard(emphasized = true) {
+                    // Notification permission
+                    ChoomCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Media playback controls",
+                                text = "Notification permission",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = tokens.colors.textPrimary
                             )
@@ -262,10 +244,10 @@ fun OnboardingScreen(
                                 highlighted = hasNotificationPermission
                             )
                         }
-                        Spacer(modifier = Modifier.height(ChoomSpacing.space2))
+                        Spacer(modifier = Modifier.height(ChoomSpacing.space1))
                         Text(
                             text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                "Android 13+ requires notification permission to display persistent media playback controls."
+                                "Displays persistent play/pause, track skips, and lock-screen media controls."
                             } else {
                                 "Playback notifications are enabled automatically on this Android version."
                             },
@@ -284,44 +266,29 @@ fun OnboardingScreen(
                             }
                         }
                     }
-                }
 
-                OnboardingStep.BATTERY -> {
-                    Text(
-                        text = "Unrestricted battery access",
-                        style = MaterialTheme.typography.displayMedium,
-                        color = tokens.colors.textPrimary,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                    Text(
-                        text = "Allow CHOOM to run without battery restrictions so your device manager does not force-stop background playback.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = tokens.colors.textSecondary
-                    )
-
-                    ChoomCard(emphasized = true) {
+                    // Unrestricted battery permission
+                    ChoomCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Background battery usage",
+                                text = "Unrestricted battery access",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = tokens.colors.textPrimary
                             )
-                            ChoomTagBadge(
-                                text = if (hasUnrestrictedBatteryAccess) "Unrestricted" else "Required",
-                                highlighted = hasUnrestrictedBatteryAccess
-                            )
+                            if (!hasUnrestrictedBatteryAccess) {
+                                ChoomTagBadge(
+                                    text = "Required",
+                                    highlighted = false
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.height(ChoomSpacing.space2))
+                        Spacer(modifier = Modifier.height(ChoomSpacing.space1))
                         Text(
-                            text = if (hasUnrestrictedBatteryAccess) {
-                                "CHOOM is excluded from system battery restrictions for uninterrupted offline playback."
-                            } else {
-                                "System power managers may stop audio services during screen-off playback unless battery usage is set to Unrestricted."
-                            },
+                            text = "Prevents your device manager from force-stopping audio playback in the background.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.colors.textSecondary
                         )
@@ -341,13 +308,13 @@ fun OnboardingScreen(
 
                 OnboardingStep.BACKUP -> {
                     Text(
-                        text = "Backup & preferences",
+                        text = "Automatic backup",
                         style = MaterialTheme.typography.displayMedium,
                         color = tokens.colors.textPrimary,
                         modifier = Modifier.semantics { heading() }
                     )
                     Text(
-                        text = "Choose how often CHOOM reminds you to save a local archive of playlists, favorites, lyrics, and listening history.",
+                        text = "CHOOM automatically saves backups of your playlists, favorites, lyrics, and history to Documents/CHOOM in the background — no reminders needed. Your last playback queue is always restored on launch.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = tokens.colors.textSecondary
                     )
@@ -359,7 +326,7 @@ fun OnboardingScreen(
                         ) {
                             Icon(Icons.Outlined.Backup, contentDescription = null, tint = tokens.colors.actionPrimary)
                             Text(
-                                text = "Backup frequency",
+                                text = "Auto-backup schedule",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = tokens.colors.textPrimary
                             )
@@ -382,31 +349,6 @@ fun OnboardingScreen(
                                     onClick = { onSelectBackupFrequency(freq) }
                                 )
                             }
-                        }
-                    }
-
-                    ChoomCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = ChoomSpacing.space3)) {
-                                Text(
-                                    text = "Restore queue on launch",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = tokens.colors.textPrimary
-                                )
-                                Text(
-                                    text = "Reopen your previous queue and playback position after restarting.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = tokens.colors.textSecondary
-                                )
-                            }
-                            Switch(
-                                checked = restoreQueueOnLaunch,
-                                onCheckedChange = onToggleRestoreQueue
-                            )
                         }
                     }
                 }

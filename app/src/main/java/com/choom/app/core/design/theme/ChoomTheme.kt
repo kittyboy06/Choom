@@ -1,6 +1,9 @@
 package com.choom.app.core.design.theme
 
 import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -9,14 +12,18 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.choom.app.core.design.theme.cyberpunk.CyberpunkTokens
 import com.choom.app.core.design.theme.neo.NeoBrutalismTokens
 
-val LocalChoomTokens = staticCompositionLocalOf { CyberpunkTokens }
-val LocalChoomThemeId = staticCompositionLocalOf { ThemeId.CYBERPUNK }
+val LocalChoomTokens = staticCompositionLocalOf { NeoBrutalismTokens }
+val LocalChoomThemeId = staticCompositionLocalOf { ThemeId.NEO_BRUTALISM }
 val LocalReducedMotion = staticCompositionLocalOf { false }
+val LocalPlayingBackground = staticCompositionLocalOf { NeoBrutalismTokens.colors.background }
 
 object ChoomTheme {
     val tokens: ChoomTokens
@@ -33,6 +40,11 @@ object ChoomTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalReducedMotion.current
+
+    val playingBackground: Color
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalPlayingBackground.current
 }
 
 fun tokensFor(themeId: ThemeId): ChoomTokens = when (themeId) {
@@ -42,26 +54,60 @@ fun tokensFor(themeId: ThemeId): ChoomTokens = when (themeId) {
 
 @Composable
 fun ChoomTheme(
-    themeId: ThemeId = ThemeId.CYBERPUNK,
+    themeId: ThemeId = ThemeId.NEO_BRUTALISM,
+    coverAccent: CoverThemeAccent? = null,
     reducedMotionOverride: Boolean? = null,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val systemReducedMotion = reducedMotionOverride ?: runCatching {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f
-        ) == 0f
-    }.getOrDefault(false)
+    val systemReducedMotion = reducedMotionOverride ?: remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        }.getOrDefault(false)
+    }
 
-    val targetTokens = tokensFor(themeId)
+    val baseTokens = tokensFor(themeId)
+    val targetTokens = remember(baseTokens, coverAccent) {
+        if (themeId == ThemeId.NEO_BRUTALISM && coverAccent != null) {
+            baseTokens.copy(
+                colors = baseTokens.colors.copy(
+                    actionPrimary = coverAccent.actionPrimary,
+                    onActionPrimary = coverAccent.onActionPrimary,
+                    selected = coverAccent.actionPrimary,
+                    onSelected = coverAccent.onActionPrimary,
+                    artworkAmbientPrimary = coverAccent.actionPrimary,
+                    artworkAmbientSecondary = coverAccent.secondaryAccent
+                )
+            )
+        } else {
+            baseTokens
+        }
+    }
+
     val animatedTokens = animateChoomTokens(
         target = targetTokens,
         reducedMotion = systemReducedMotion
     )
 
-    val colorScheme = if (targetTokens.isDark) {
+    val targetPlayingBg = if (themeId == ThemeId.NEO_BRUTALISM && coverAccent != null) {
+        coverAccent.playingBackground
+    } else {
+        targetTokens.colors.background
+    }
+    val playingBackground by animateColorAsState(
+        targetValue = targetPlayingBg,
+        animationSpec = tween(
+            durationMillis = if (systemReducedMotion) 0 else 220,
+            easing = FastOutSlowInEasing
+        ),
+        label = "playing_bg"
+    )
+
+    val colorScheme = if (animatedTokens.isDark) {
         darkColorScheme(
             primary = animatedTokens.colors.actionPrimary,
             onPrimary = animatedTokens.colors.onActionPrimary,
@@ -101,22 +147,27 @@ fun ChoomTheme(
         )
     }
 
-    val shapes = Shapes(
-        extraSmall = RoundedCornerShape(animatedTokens.shapes.chipRadius),
-        small = RoundedCornerShape(animatedTokens.shapes.buttonRadius),
-        medium = RoundedCornerShape(animatedTokens.shapes.cardRadius),
-        large = RoundedCornerShape(animatedTokens.shapes.largeCardRadius),
-        extraLarge = RoundedCornerShape(animatedTokens.shapes.sheetTopRadius)
-    )
+    val shapes = remember(themeId) {
+        val t = baseTokens.shapes
+        Shapes(
+            extraSmall = RoundedCornerShape(t.chipRadius),
+            small = RoundedCornerShape(t.buttonRadius),
+            medium = RoundedCornerShape(t.cardRadius),
+            large = RoundedCornerShape(t.largeCardRadius),
+            extraLarge = RoundedCornerShape(t.sheetTopRadius)
+        )
+    }
+    val typography = remember(themeId) { choomTypography(themeId) }
 
     CompositionLocalProvider(
         LocalChoomTokens provides animatedTokens,
         LocalChoomThemeId provides themeId,
-        LocalReducedMotion provides systemReducedMotion
+        LocalReducedMotion provides systemReducedMotion,
+        LocalPlayingBackground provides playingBackground
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = choomTypography(themeId),
+            typography = typography,
             shapes = shapes,
             content = content
         )

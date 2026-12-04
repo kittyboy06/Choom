@@ -1,15 +1,28 @@
 package com.choom.app.ui.navigation
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -20,9 +33,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -40,34 +57,40 @@ import com.choom.app.ui.model.SearchCategory
 import com.choom.app.ui.model.SongSortOption
 import com.choom.app.ui.screens.AudioEffectsScreen
 import com.choom.app.ui.screens.BackupRestoreScreen
-import com.choom.app.ui.screens.HomeCategoryTab
-import com.choom.app.ui.screens.HomeScreen
-import com.choom.app.ui.screens.LibraryHubScreen
-import com.choom.app.ui.screens.LibrarySection
+import com.choom.app.ui.screens.BrowseScreen
+import com.choom.app.ui.screens.FoldersScreen
+import com.choom.app.ui.screens.HelpInfoScreen
 import com.choom.app.ui.screens.ListeningStatsScreen
 import com.choom.app.ui.screens.LyricsScreen
 import com.choom.app.ui.screens.MetadataEditorScreen
+import com.choom.app.ui.screens.MoreMenuScreen
 import com.choom.app.ui.screens.NowPlayingScreen
 import com.choom.app.ui.screens.OnboardingScreen
+import com.choom.app.ui.screens.PlaylistsScreen
 import com.choom.app.ui.screens.QueueScreen
 import com.choom.app.ui.screens.SearchScreen
 import com.choom.app.ui.screens.SettingsScreen
 import com.choom.app.ui.screens.TrackActionDialog
 import com.choom.app.ui.state.ChoomAppUiState
+import kotlinx.coroutines.launch
 
 enum class ChoomRoute(val route: String, val label: String) {
     ONBOARDING("onboarding", "Welcome"),
-    HOME("home", "Home"),
-    LIBRARY("library", "Library"),
-    SEARCH("search", "Search"),
-    SETTINGS("settings", "Settings"),
-    NOW_PLAYING("now_playing", "Now Playing"),
+    MAIN_TABS("main_tabs", "Main"),
+    NOW_PLAYING("now_playing", "Playing"),
     QUEUE("queue", "Queue"),
+    BROWSE("browse", "Browse"),
+    PLAYLISTS("playlists", "Playlists"),
+    SEARCH("search", "Search"),
+    MORE("more", "Menu"),
     LYRICS("lyrics", "Lyrics"),
     METADATA_EDITOR("metadata_editor", "Metadata"),
     AUDIO_EFFECTS("audio_effects", "Audio Effects"),
     STATS("stats", "Listening Stats"),
-    BACKUP_RESTORE("backup_restore", "Backup & Restore")
+    BACKUP_RESTORE("backup_restore", "Backup & Restore"),
+    SETTINGS("settings", "Settings"),
+    FOLDERS("folders", "Folders"),
+    HELP_INFO("help_info", "Help & Info")
 }
 
 @Composable
@@ -84,7 +107,6 @@ fun ChoomNavHost(
     onPreviousTrack: () -> Unit,
     onSeekToFraction: (Float) -> Unit,
     onSeekToLyric: (Int) -> Unit,
-    onToggleLyricsAutoFollow: () -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleFavorite: (String) -> Unit,
@@ -99,7 +121,6 @@ fun ChoomNavHost(
     onOpenMetadataEditor: (String) -> Unit,
     onUpdateMetadataDraft: ((MetadataDraft) -> MetadataDraft) -> Unit,
     onSaveMetadataDraft: () -> Unit,
-    onToggleRestoreQueue: (Boolean) -> Unit,
     onToggleArtworkAmbience: (Boolean) -> Unit,
     onToggleScan: () -> Unit,
     onRetryPlayback: () -> Unit = {},
@@ -143,47 +164,86 @@ fun ChoomNavHost(
     hasUnrestrictedBatteryAccess: Boolean = true,
     onRequestBatteryOptimization: () -> Unit = {},
     onSelectBackupFrequency: (BackupFrequency) -> Unit = {},
+    onSelectQueue: (String) -> Unit = {},
+    onActivateQueue: (String, String?) -> Unit = { _, _ -> },
+    onCreateQueue: (String?) -> Unit = {},
+    onRenameQueue: (String, String) -> Unit = { _, _ -> },
+    onDeleteQueue: (String) -> Unit = {},
+    onMoveQueueItemInQueue: (String, Int, Int) -> Unit = { _, from, to -> onMoveQueueItem(from, to) },
+    onRemoveFromQueueInQueue: (String, String) -> Unit = { _, tid -> onRemoveFromQueue(tid) },
+    onClearQueueInQueue: (String) -> Unit = { _ -> onClearQueue() },
+    onPlayAllSongs: (Boolean) -> Unit = {},
+    onPlayFavoriteSongs: (Boolean) -> Unit = {},
+    onSetSleepTimerMinutes: (Int) -> Unit = {},
+    onSetSleepTimerEndOfTrack: () -> Unit = {},
+    onCancelSleepTimer: () -> Unit = {},
+    onSetMediaVolume: (Float) -> Unit = {},
+    onSubmitSearchQuery: (String) -> Unit = {},
+    onRemoveSearchHistoryItem: (String) -> Unit = {},
+    onClearSearchHistory: () -> Unit = {},
     navController: NavHostController = rememberNavController()
 ) {
     val tokens = ChoomTheme.tokens
-    val startDestination = if (state.onboardingSeen) ChoomRoute.HOME.route else ChoomRoute.ONBOARDING.route
+    val reducedMotion = ChoomTheme.reducedMotion
+    val startDestination = if (state.onboardingSeen) ChoomRoute.MAIN_TABS.route else ChoomRoute.ONBOARDING.route
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    val coroutineScope = rememberCoroutineScope()
 
-    var librarySection by rememberSaveable { mutableStateOf(LibrarySection.SONGS) }
     var actionTrackId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val bottomDestinations = listOf(
-        ChoomRoute.HOME,
-        ChoomRoute.LIBRARY,
+        ChoomRoute.NOW_PLAYING,
+        ChoomRoute.QUEUE,
+        ChoomRoute.BROWSE,
+        ChoomRoute.PLAYLISTS,
         ChoomRoute.SEARCH,
-        ChoomRoute.SETTINGS
+        ChoomRoute.MORE
     )
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { bottomDestinations.size })
 
-    val showBottomChrome = currentRoute in bottomDestinations.map { it.route }
+    val slideToTab: (Int) -> Unit = { targetPage ->
+        val safePage = targetPage.coerceIn(0, bottomDestinations.lastIndex)
+        coroutineScope.launch {
+            if (reducedMotion) {
+                pagerState.scrollToPage(safePage)
+            } else {
+                pagerState.animateScrollToPage(
+                    page = safePage,
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                )
+            }
+        }
+    }
+
+    val isMainTabsActive = currentRoute == ChoomRoute.MAIN_TABS.route
+    val activeTabIndex = pagerState.currentPage
+    val showMiniPlayer = isMainTabsActive && activeTabIndex != 0
 
     Scaffold(
         containerColor = tokens.colors.background,
         bottomBar = {
-            if (showBottomChrome) {
+            if (isMainTabsActive) {
                 Column(modifier = Modifier.background(tokens.colors.background)) {
                     val activeTrack = state.currentTrack
-                    if (activeTrack != null) {
-                        ChoomMiniPlayer(
-                            title = activeTrack.title,
-                            artist = activeTrack.artist,
-                            artworkSeed = activeTrack.artworkSeed,
-                            artworkUri = activeTrack.artworkUri,
-                            progress = state.playbackProgress,
-                            isPlaying = state.isPlaying,
-                            onTogglePlayPause = onTogglePlayPause,
-                            onNext = onNextTrack,
-                            onOpenNowPlaying = {
-                                navController.navigate(ChoomRoute.NOW_PLAYING.route) {
-                                    launchSingleTop = true
-                                }
-                            }
-                        )
+                    AnimatedVisibility(
+                        visible = showMiniPlayer && activeTrack != null,
+                        enter = expandVertically(tween(200)) + fadeIn(tween(200)),
+                        exit = shrinkVertically(tween(180)) + fadeOut(tween(180))
+                    ) {
+                        if (activeTrack != null) {
+                            ChoomMiniPlayer(
+                                title = activeTrack.title,
+                                artist = activeTrack.artist,
+                                artworkSeed = activeTrack.artworkSeed,
+                                artworkUri = activeTrack.artworkUri,
+                                progress = state.playbackProgress,
+                                isPlaying = state.isPlaying,
+                                onTogglePlayPause = onTogglePlayPause,
+                                onNext = onNextTrack,
+                                onOpenNowPlaying = { slideToTab(0) }
+                            )
+                        }
                     }
                     HorizontalDivider(
                         thickness = tokens.elevation.cardBorderWidth,
@@ -192,25 +252,30 @@ fun ChoomNavHost(
                     NavigationBar(
                         containerColor = tokens.colors.backgroundDeep
                     ) {
-                        bottomDestinations.forEach { destination ->
+                        bottomDestinations.forEachIndexed { idx, destination ->
                             val icon = when (destination) {
-                                ChoomRoute.HOME -> Icons.Filled.Home
-                                ChoomRoute.LIBRARY -> Icons.Filled.LibraryMusic
+                                ChoomRoute.NOW_PLAYING -> Icons.Filled.PlayCircle
+                                ChoomRoute.QUEUE -> Icons.AutoMirrored.Filled.QueueMusic
+                                ChoomRoute.BROWSE -> Icons.Filled.Album
+                                ChoomRoute.PLAYLISTS -> Icons.Filled.LibraryMusic
                                 ChoomRoute.SEARCH -> Icons.Filled.Search
-                                ChoomRoute.SETTINGS -> Icons.Filled.Settings
-                                else -> Icons.Filled.Home
+                                ChoomRoute.MORE -> Icons.Filled.GridView
+                                else -> Icons.Filled.PlayCircle
                             }
                             NavigationBarItem(
-                                selected = currentRoute == destination.route,
-                                onClick = {
-                                    navController.navigate(destination.route) {
-                                        popUpTo(ChoomRoute.HOME.route) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
+                                selected = activeTabIndex == idx,
+                                onClick = { slideToTab(idx) },
                                 icon = { Icon(icon, contentDescription = destination.label) },
-                                label = { Text(destination.label) },
+                                label = {
+                                    Text(
+                                        text = destination.label,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                alwaysShowLabel = true,
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = tokens.colors.onSelected,
                                     selectedTextColor = if (tokens.isDark) {
@@ -232,6 +297,18 @@ fun ChoomNavHost(
         NavHost(
             navController = navController,
             startDestination = startDestination,
+            enterTransition = {
+                fadeIn(tween(200)) + slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 6 }
+            },
+            exitTransition = {
+                fadeOut(tween(180))
+            },
+            popEnterTransition = {
+                fadeIn(tween(200))
+            },
+            popExitTransition = {
+                fadeOut(tween(180)) + slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 6 }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -242,98 +319,132 @@ fun ChoomNavHost(
                     hasAudioPermission = hasAudioPermission,
                     hasNotificationPermission = hasNotificationPermission,
                     hasUnrestrictedBatteryAccess = hasUnrestrictedBatteryAccess,
-                    restoreQueueOnLaunch = state.restoreQueueOnLaunch,
                     backupFrequency = state.backupFrequency,
                     onSelectTheme = onSelectTheme,
                     onRequestAudioPermission = onRequestAudioPermission,
                     onRequestNotificationPermission = onRequestNotificationPermission,
                     onRequestBatteryOptimization = onRequestBatteryOptimization,
                     onAddFolderClick = onAddFolderClick,
-                    onToggleRestoreQueue = onToggleRestoreQueue,
                     onSelectBackupFrequency = onSelectBackupFrequency,
                     onContinueToLibrary = {
                         onCompleteOnboarding()
-                        navController.navigate(ChoomRoute.HOME.route) {
+                        navController.navigate(ChoomRoute.MAIN_TABS.route) {
                             popUpTo(ChoomRoute.ONBOARDING.route) { inclusive = true }
                         }
                     }
                 )
             }
 
-            composable(ChoomRoute.HOME.route) {
-                HomeScreen(
-                    state = state,
-                    onCategorySelected = { tab ->
-                        if (tab != HomeCategoryTab.HOME) {
-                            librarySection = when (tab) {
-                                HomeCategoryTab.SONGS -> LibrarySection.SONGS
-                                HomeCategoryTab.ALBUMS -> LibrarySection.ALBUMS
-                                HomeCategoryTab.ARTISTS -> LibrarySection.ARTISTS
-                                HomeCategoryTab.PLAYLISTS -> LibrarySection.PLAYLISTS
-                                HomeCategoryTab.FOLDERS -> LibrarySection.FOLDERS
-                                HomeCategoryTab.HOME -> LibrarySection.SONGS
-                            }
-                            navController.navigate(ChoomRoute.LIBRARY.route) {
-                                popUpTo(ChoomRoute.HOME.route) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }
-                    },
-                    onPlayTrack = onPlayTrack,
-                    onOpenTrackDetails = { trackId -> actionTrackId = trackId },
-                    onOpenSearch = {
-                        navController.navigate(ChoomRoute.SEARCH.route) {
-                            popUpTo(ChoomRoute.HOME.route) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                    onOpenSettings = {
-                        navController.navigate(ChoomRoute.SETTINGS.route) {
-                            popUpTo(ChoomRoute.HOME.route) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                    onToggleScan = onToggleScan
-                )
-            }
+            composable(ChoomRoute.MAIN_TABS.route) {
+                BackHandler(enabled = pagerState.currentPage != 0) {
+                    slideToTab(0)
+                }
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    key = { bottomDestinations[it].route },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("main_tab_pager")
+                ) { page ->
+                    when (bottomDestinations[page]) {
+                        ChoomRoute.NOW_PLAYING -> NowPlayingScreen(
+                            state = state,
+                            showDismissButton = false,
+                            onOpenQueue = { slideToTab(1) },
+                            onOpenLyrics = { navController.navigate(ChoomRoute.LYRICS.route) },
+                            onOpenMetadata = { trackId ->
+                                onOpenMetadataEditor(trackId)
+                                navController.navigate(ChoomRoute.METADATA_EDITOR.route)
+                            },
+                            onAddToPlaylistClick = { trackId -> actionTrackId = trackId },
+                            onToggleFavorite = onToggleFavorite,
+                            onSeek = onSeekToFraction,
+                            onSetVolume = onSetMediaVolume,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onPrevious = onPreviousTrack,
+                            onNext = onNextTrack,
+                            onToggleShuffle = onToggleShuffle,
+                            onCycleRepeat = onCycleRepeat,
+                            onRetryPlayback = onRetryPlayback,
+                            onOpenAudioEffects = { navController.navigate(ChoomRoute.AUDIO_EFFECTS.route) },
+                            onCyclePlaybackSpeed = onCyclePlaybackSpeed,
+                            onOpenPlaylistsTab = { slideToTab(3) },
+                            onPlayAllSongs = { onPlayAllSongs(false) }
+                        )
 
-            composable(ChoomRoute.LIBRARY.route) {
-                LibraryHubScreen(
-                    state = state,
-                    selectedSection = librarySection,
-                    onSelectSection = { librarySection = it },
-                    onPlayTrack = onPlayTrack,
-                    onOpenTrackDetails = { trackId -> actionTrackId = trackId },
-                    onSortChange = onSortChange,
-                    onToggleFavorites = onToggleFavoritesFilter,
-                    onCreatePlaylist = onCreatePlaylist,
-                    onPlayPlaylist = onPlayPlaylist,
-                    onDeletePlaylist = onDeletePlaylist,
-                    onAddFolderClick = onAddFolderClick,
-                    onPlayAlbum = onPlayAlbumWithShuffle,
-                    onPlayArtist = onPlayArtistWithShuffle,
-                    onRenamePlaylist = onRenamePlaylist,
-                    onRemovePlaylistEntry = onRemovePlaylistEntry,
-                    onMovePlaylistEntry = onMovePlaylistEntry,
-                    onAppendPlaylist = onAppendPlaylist,
-                    onRemoveFolderSource = onRemoveFolderSource
-                )
-            }
+                        ChoomRoute.QUEUE -> QueueScreen(
+                            state = state,
+                            showBackButton = false,
+                            onPlayTrack = onPlayTrack,
+                            onSelectQueue = onSelectQueue,
+                            onActivateQueue = onActivateQueue,
+                            onCreateQueue = onCreateQueue,
+                            onRenameQueue = onRenameQueue,
+                            onDeleteQueue = onDeleteQueue,
+                            onMoveItem = onMoveQueueItemInQueue,
+                            onRemoveItem = onRemoveFromQueueInQueue,
+                            onClearQueue = onClearQueueInQueue,
+                            onSaveQueueAsPlaylist = onSaveQueueAsPlaylist
+                        )
 
-            composable(ChoomRoute.SEARCH.route) {
-                SearchScreen(
-                    state = state,
-                    onQueryChange = onSearchQueryChange,
-                    onCategoryChange = onSearchCategoryChange,
-                    onPlayTrack = onPlayTrack,
-                    onOpenTrackDetails = { trackId -> actionTrackId = trackId },
-                    onPlayAlbum = onPlayAlbum,
-                    onPlayArtist = onPlayArtist,
-                    onPlayPlaylist = onPlayPlaylist
-                )
+                        ChoomRoute.BROWSE -> BrowseScreen(
+                            state = state,
+                            onPlayTrack = onPlayTrack,
+                            onOpenTrackDetails = { trackId -> actionTrackId = trackId },
+                            onPlayAlbum = onPlayAlbumWithShuffle,
+                            onPlayArtist = onPlayArtistWithShuffle
+                        )
+
+                        ChoomRoute.PLAYLISTS -> PlaylistsScreen(
+                            state = state,
+                            onPlayTrack = onPlayTrack,
+                            onOpenTrackDetails = { trackId -> actionTrackId = trackId },
+                            onSortChange = onSortChange,
+                            onToggleFavoritesFilter = onToggleFavoritesFilter,
+                            onPlayAllSongs = onPlayAllSongs,
+                            onPlayFavoriteSongs = onPlayFavoriteSongs,
+                            onCreatePlaylist = onCreatePlaylist,
+                            onPlayPlaylist = onPlayPlaylist,
+                            onDeletePlaylist = onDeletePlaylist,
+                            onRenamePlaylist = onRenamePlaylist,
+                            onRemovePlaylistEntry = onRemovePlaylistEntry,
+                            onMovePlaylistEntry = onMovePlaylistEntry,
+                            onAppendPlaylist = onAppendPlaylist
+                        )
+
+                        ChoomRoute.SEARCH -> SearchScreen(
+                            state = state,
+                            onQueryChange = onSearchQueryChange,
+                            onCategoryChange = onSearchCategoryChange,
+                            onPlayTrack = onPlayTrack,
+                            onOpenTrackDetails = { trackId -> actionTrackId = trackId },
+                            onPlayAlbum = onPlayAlbum,
+                            onPlayArtist = onPlayArtist,
+                            onPlayPlaylist = onPlayPlaylist,
+                            onSubmitQuery = onSubmitSearchQuery,
+                            onRemoveHistoryItem = onRemoveSearchHistoryItem,
+                            onClearHistory = onClearSearchHistory
+                        )
+
+                        ChoomRoute.MORE -> MoreMenuScreen(
+                            state = state,
+                            hasAudioPermission = hasAudioPermission,
+                            hasUnrestrictedBatteryAccess = hasUnrestrictedBatteryAccess,
+                            onOpenEqualizer = { navController.navigate(ChoomRoute.AUDIO_EFFECTS.route) },
+                            onSetSleepTimerMinutes = onSetSleepTimerMinutes,
+                            onSetSleepTimerEndOfTrack = onSetSleepTimerEndOfTrack,
+                            onCancelSleepTimer = onCancelSleepTimer,
+                            onToggleScan = onToggleScan,
+                            onOpenSettings = { navController.navigate(ChoomRoute.SETTINGS.route) },
+                            onOpenBackupRestore = { navController.navigate(ChoomRoute.BACKUP_RESTORE.route) },
+                            onOpenFolders = { navController.navigate(ChoomRoute.FOLDERS.route) },
+                            onOpenHelpInfo = { navController.navigate(ChoomRoute.HELP_INFO.route) }
+                        )
+
+                        else -> Unit
+                    }
+                }
             }
 
             composable(ChoomRoute.SETTINGS.route) {
@@ -342,7 +453,6 @@ fun ChoomNavHost(
                     hasAudioPermission = hasAudioPermission,
                     hasUnrestrictedBatteryAccess = hasUnrestrictedBatteryAccess,
                     onSelectTheme = onSelectTheme,
-                    onToggleRestoreQueue = onToggleRestoreQueue,
                     onToggleArtworkAmbience = onToggleArtworkAmbience,
                     onToggleScan = onToggleScan,
                     onRequestAudioPermission = onRequestAudioPermission,
@@ -353,42 +463,24 @@ fun ChoomNavHost(
                     onOpenStats = { navController.navigate(ChoomRoute.STATS.route) },
                     onOpenBackupRestore = { navController.navigate(ChoomRoute.BACKUP_RESTORE.route) },
                     onAddExcludedFolder = onAddExcludedFolder,
-                    onRemoveExcludedFolder = onRemoveExcludedFolder
+                    onRemoveExcludedFolder = onRemoveExcludedFolder,
+                    onBack = { navController.popBackStack() }
                 )
             }
 
-            composable(ChoomRoute.NOW_PLAYING.route) {
-                NowPlayingScreen(
-                    state = state,
-                    onDismiss = { navController.popBackStack() },
-                    onOpenQueue = { navController.navigate(ChoomRoute.QUEUE.route) },
-                    onOpenLyrics = { navController.navigate(ChoomRoute.LYRICS.route) },
-                    onOpenMetadata = { trackId ->
-                        onOpenMetadataEditor(trackId)
-                        navController.navigate(ChoomRoute.METADATA_EDITOR.route)
-                    },
-                    onToggleFavorite = onToggleFavorite,
-                    onSeek = onSeekToFraction,
-                    onTogglePlayPause = onTogglePlayPause,
-                    onPrevious = onPreviousTrack,
-                    onNext = onNextTrack,
-                    onToggleShuffle = onToggleShuffle,
-                    onCycleRepeat = onCycleRepeat,
-                    onRetryPlayback = onRetryPlayback,
-                    onOpenAudioEffects = { navController.navigate(ChoomRoute.AUDIO_EFFECTS.route) },
-                    onCyclePlaybackSpeed = onCyclePlaybackSpeed
-                )
-            }
-
-            composable(ChoomRoute.QUEUE.route) {
-                QueueScreen(
+            composable(ChoomRoute.FOLDERS.route) {
+                FoldersScreen(
                     state = state,
                     onBack = { navController.popBackStack() },
-                    onPlayTrack = onPlayTrack,
-                    onMoveItem = onMoveQueueItem,
-                    onRemoveItem = onRemoveFromQueue,
-                    onClearUpcoming = onClearQueue,
-                    onSaveQueueAsPlaylist = onSaveQueueAsPlaylist
+                    onAddFolderClick = onAddFolderClick,
+                    onRemoveFolderSource = onRemoveFolderSource
+                )
+            }
+
+            composable(ChoomRoute.HELP_INFO.route) {
+                HelpInfoScreen(
+                    state = state,
+                    onBack = { navController.popBackStack() }
                 )
             }
 
@@ -397,7 +489,6 @@ fun ChoomNavHost(
                     state = state,
                     onBack = { navController.popBackStack() },
                     onSeekToLine = onSeekToLyric,
-                    onToggleAutoFollow = onToggleLyricsAutoFollow,
                     onSaveLyrics = onSaveLyrics,
                     onDeleteLyrics = onDeleteLyrics
                 )

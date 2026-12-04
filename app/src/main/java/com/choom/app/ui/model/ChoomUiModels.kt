@@ -139,3 +139,35 @@ data class ScanStatus(
     val skippedCount: Int,
     val isScanning: Boolean
 )
+
+data class UiNamedQueue(
+    val id: String,
+    val name: String,
+    val trackIds: List<String>,
+    val currentIndex: Int = 0,
+    val isActive: Boolean = false
+)
+
+sealed interface SleepTimerMode {
+    data object Off : SleepTimerMode
+    data class Countdown(val remainingSeconds: Int) : SleepTimerMode
+    data object EndOfTrack : SleepTimerMode
+}
+
+object ArtistParser {
+    fun splitArtists(rawArtist: String?): List<String> {
+        val parts = rawArtist.orEmpty()
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return listOf("Unknown artist")
+        val seen = LinkedHashSet<String>()
+        val result = mutableListOf<String>()
+        for (part in parts) {
+            if (seen.add(part.lowercase())) {
+                result += part
+            }
+        }
+        return result
+    }
+}

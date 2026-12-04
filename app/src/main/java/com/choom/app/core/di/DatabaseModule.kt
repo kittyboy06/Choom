@@ -32,7 +32,8 @@ object DatabaseModule {
         .addMigrations(
             ChoomDatabase.MIGRATION_1_2,
             ChoomDatabase.MIGRATION_2_3,
-            ChoomDatabase.MIGRATION_3_4
+            ChoomDatabase.MIGRATION_3_4,
+            ChoomDatabase.MIGRATION_4_5
         )
         .build()
 

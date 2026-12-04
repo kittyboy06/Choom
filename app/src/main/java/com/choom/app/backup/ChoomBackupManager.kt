@@ -1,8 +1,18 @@
 package com.choom.app.backup
 
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.room.withTransaction
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.choom.app.BuildConfig
 import com.choom.app.core.database.ChoomDatabase
 import com.choom.app.core.database.entity.LyricsEntity
@@ -93,6 +103,109 @@ class ChoomBackupManager @Inject constructor(
     private val appPreferences: AppPreferences,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
+    suspend fun exportAutomaticBackup(
+        selection: BackupSelection = BackupSelection()
+    ): BackupExportOutcome = withContext(ioDispatcher) {
+        if (!selection.hasAnySelected) {
+            return@withContext BackupExportOutcome.Error("Select at least one data category to export.")
+        }
+        return@withContext runCatching {
+            val archiveJson = buildArchiveJson(selection)
+            val bytes = archiveJson.toByteArray(StandardCharsets.UTF_8)
+            if (bytes.size > MAX_ARCHIVE_BYTES) {
+                return@runCatching BackupExportOutcome.Error("Backup exceeds the 16 MB safety bound.")
+            }
+            val stamp = SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(Date())
+            val fileName = "$AUTO_BACKUP_PREFIX$stamp.json"
+
+            val writtenDestination = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                writeAutoBackupToMediaStore(fileName, bytes) ?: writeAutoBackupToAppStorage(fileName, bytes)
+            } else {
+                writeAutoBackupToAppStorage(fileName, bytes)
+            }
+
+            val sizeKb = (bytes.size / 1024).coerceAtLeast(1)
+            val label = "Auto · $stamp (${sizeKb} KB)"
+            appPreferences.setLastBackupLabel(label)
+            BackupExportOutcome.Success(
+                label = label,
+                bytesWritten = bytes.size.toLong(),
+                summary = "Automatic backup saved ($writtenDestination)."
+            )
+        }.getOrElse { err ->
+            BackupExportOutcome.Error(err.localizedMessage ?: "Automatic backup failed.")
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun writeAutoBackupToMediaStore(fileName: String, bytes: ByteArray): String? = runCatching {
+        val resolver = context.contentResolver
+        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val relativePath = "${Environment.DIRECTORY_DOCUMENTS}/CHOOM"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(collection, values) ?: return@runCatching null
+        try {
+            val out = resolver.openOutputStream(uri, "wt")
+                ?: throw IllegalStateException("Cannot open MediaStore stream")
+            out.use { stream ->
+                stream.write(bytes)
+                stream.flush()
+            }
+            val complete = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }
+            resolver.update(uri, complete, null, null)
+            pruneOldMediaStoreAutoBackups(collection)
+            "$relativePath/$fileName"
+        } catch (t: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw t
+        }
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun pruneOldMediaStoreAutoBackups(collection: Uri) {
+        runCatching {
+            val resolver = context.contentResolver
+            val projection = arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.DISPLAY_NAME
+            )
+            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
+            val args = arrayOf("$AUTO_BACKUP_PREFIX%.json")
+            val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+            val ids = mutableListOf<Long>()
+            resolver.query(collection, projection, selection, args, sortOrder)?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                while (cursor.moveToNext()) {
+                    ids += cursor.getLong(idCol)
+                }
+            }
+            ids.drop(MAX_AUTO_BACKUP_FILES).forEach { staleId ->
+                runCatching {
+                    resolver.delete(ContentUris.withAppendedId(collection, staleId), null, null)
+                }
+            }
+        }
+    }
+
+    private fun writeAutoBackupToAppStorage(fileName: String, bytes: ByteArray): String {
+        val dir = context.getExternalFilesDir("backups") ?: File(context.filesDir, "backups")
+        if (!dir.exists()) dir.mkdirs()
+        val target = File(dir, fileName)
+        target.writeBytes(bytes)
+        val existing = dir.listFiles { f ->
+            f.isFile && f.name.startsWith(AUTO_BACKUP_PREFIX) && f.name.endsWith(".json")
+        }?.sortedByDescending { it.lastModified() }.orEmpty()
+        existing.drop(MAX_AUTO_BACKUP_FILES).forEach { runCatching { it.delete() } }
+        return target.absolutePath
+    }
+
     suspend fun exportToUri(
         uri: Uri,
         suggestedName: String,
@@ -658,5 +771,7 @@ class ChoomBackupManager @Inject constructor(
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
         const val MAX_ARCHIVE_BYTES = 16 * 1024 * 1024
+        private const val AUTO_BACKUP_PREFIX = "choom-auto-backup-"
+        private const val MAX_AUTO_BACKUP_FILES = 10
     }
 }

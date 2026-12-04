@@ -18,9 +18,9 @@ enum class BackupFrequency(
     val description: String
 ) {
     MANUAL("manual", "Manual only", "Export archives manually whenever you choose."),
-    DAILY("daily", "Daily reminder", "Prompt for a local archive export once a day."),
-    WEEKLY("weekly", "Weekly reminder", "Prompt for a local archive export once a week."),
-    MONTHLY("monthly", "Monthly reminder", "Prompt for a local archive export once a month.");
+    DAILY("daily", "Daily automatic", "Automatically saves a backup to Documents/CHOOM every day."),
+    WEEKLY("weekly", "Weekly automatic", "Automatically saves a backup to Documents/CHOOM every week."),
+    MONTHLY("monthly", "Monthly automatic", "Automatically saves a backup to Documents/CHOOM every month.");
 
     companion object {
         fun fromStorageId(id: String?): BackupFrequency =
@@ -39,7 +39,8 @@ data class AppPreferencesState(
     val audioEffectsSerializedProfiles: String = "",
     val lastBackupLabel: String = "No backup exported yet",
     val excludedFolderPatterns: Set<String> = emptySet(),
-    val backupFrequency: BackupFrequency = BackupFrequency.WEEKLY
+    val backupFrequency: BackupFrequency = BackupFrequency.WEEKLY,
+    val searchHistory: List<String> = emptyList()
 )
 
 @Singleton
@@ -50,7 +51,7 @@ class AppPreferences @Inject constructor(
         AppPreferencesState(
             themeId = ThemeId.fromStorageId(prefs[KEY_THEME_ID]),
             onboardingSeen = prefs[KEY_ONBOARDING_SEEN] ?: false,
-            restoreQueueOnLaunch = prefs[KEY_RESTORE_QUEUE_ON_LAUNCH] ?: true,
+            restoreQueueOnLaunch = true,
             artworkAmbienceEnabled = prefs[KEY_ARTWORK_AMBIENCE] ?: true,
             audioEffectsBypass = prefs[KEY_EFFECTS_BYPASS] ?: false,
             audioEffectsAutoRoute = prefs[KEY_EFFECTS_AUTO_ROUTE] ?: true,
@@ -58,7 +59,8 @@ class AppPreferences @Inject constructor(
             audioEffectsSerializedProfiles = prefs[KEY_EFFECTS_PROFILES] ?: "",
             lastBackupLabel = prefs[KEY_LAST_BACKUP_LABEL] ?: "No backup exported yet",
             excludedFolderPatterns = prefs[KEY_EXCLUDED_FOLDERS] ?: emptySet(),
-            backupFrequency = BackupFrequency.fromStorageId(prefs[KEY_BACKUP_FREQUENCY])
+            backupFrequency = BackupFrequency.fromStorageId(prefs[KEY_BACKUP_FREQUENCY]),
+            searchHistory = decodeSearchHistory(prefs[KEY_SEARCH_HISTORY])
         )
     }
 
@@ -71,7 +73,7 @@ class AppPreferences @Inject constructor(
     }
 
     suspend fun setRestoreQueueOnLaunch(restore: Boolean) {
-        dataStore.edit { it[KEY_RESTORE_QUEUE_ON_LAUNCH] = restore }
+        dataStore.edit { it[KEY_RESTORE_QUEUE_ON_LAUNCH] = true }
     }
 
     suspend fun setArtworkAmbienceEnabled(enabled: Boolean) {
@@ -106,7 +108,38 @@ class AppPreferences @Inject constructor(
         dataStore.edit { it[KEY_BACKUP_FREQUENCY] = frequency.storageId }
     }
 
+    suspend fun addSearchHistory(query: String) {
+        val clean = query.trim().replace("\n", " ")
+        if (clean.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = decodeSearchHistory(prefs[KEY_SEARCH_HISTORY])
+            val updated = (listOf(clean) + current.filterNot { it.equals(clean, ignoreCase = true) })
+                .take(MAX_SEARCH_HISTORY_ITEMS)
+            prefs[KEY_SEARCH_HISTORY] = updated.joinToString("\n")
+        }
+    }
+
+    suspend fun removeSearchHistory(query: String) {
+        val clean = query.trim()
+        dataStore.edit { prefs ->
+            val current = decodeSearchHistory(prefs[KEY_SEARCH_HISTORY])
+            val updated = current.filterNot { it.equals(clean, ignoreCase = true) }
+            prefs[KEY_SEARCH_HISTORY] = updated.joinToString("\n")
+        }
+    }
+
+    suspend fun clearSearchHistory() {
+        dataStore.edit { it[KEY_SEARCH_HISTORY] = "" }
+    }
+
+    private fun decodeSearchHistory(raw: String?): List<String> =
+        raw.orEmpty()
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
     companion object {
+        private const val MAX_SEARCH_HISTORY_ITEMS = 15
         private val KEY_THEME_ID = stringPreferencesKey("theme_id")
         private val KEY_ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
         private val KEY_RESTORE_QUEUE_ON_LAUNCH = booleanPreferencesKey("restore_queue_on_launch")
@@ -118,5 +151,6 @@ class AppPreferences @Inject constructor(
         private val KEY_LAST_BACKUP_LABEL = stringPreferencesKey("last_backup_label")
         private val KEY_EXCLUDED_FOLDERS = stringSetPreferencesKey("excluded_folder_patterns")
         private val KEY_BACKUP_FREQUENCY = stringPreferencesKey("backup_frequency")
+        private val KEY_SEARCH_HISTORY = stringPreferencesKey("search_history")
     }
 }

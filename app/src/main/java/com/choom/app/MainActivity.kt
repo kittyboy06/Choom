@@ -2,6 +2,10 @@ package com.choom.app
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,12 +18,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -27,6 +31,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.choom.app.core.datastore.AppPreferences
 import com.choom.app.core.datastore.AppPreferencesState
 import com.choom.app.core.design.theme.ChoomTheme
+import com.choom.app.core.design.theme.CoverColorExtractor
+import com.choom.app.core.design.theme.CoverThemeAccent
+import com.choom.app.core.design.theme.ThemeId
+import com.choom.app.core.design.theme.tokensFor
 import com.choom.app.core.permissions.StoragePermissionHelper
 import com.choom.app.ui.navigation.ChoomNavHost
 import com.choom.app.ui.state.ChoomUiViewModel
@@ -78,10 +86,25 @@ class MainActivity : ComponentActivity() {
                         hasPermission = storagePermissionHelper.hasMediaStoreAudioPermission(this@MainActivity)
                         hasNotificationPermission = storagePermissionHelper.hasNotificationPermission(this@MainActivity)
                         hasUnrestrictedBatteryAccess = storagePermissionHelper.hasUnrestrictedBatteryAccess(this@MainActivity)
+                        viewModel.refreshMediaVolume()
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
-                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                val volumeReceiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        viewModel.refreshMediaVolume()
+                    }
+                }
+                ContextCompat.registerReceiver(
+                    this@MainActivity,
+                    volumeReceiver,
+                    IntentFilter("android.media.VOLUME_CHANGED_ACTION"),
+                    ContextCompat.RECEIVER_EXPORTED
+                )
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                    runCatching { unregisterReceiver(volumeReceiver) }
+                }
             }
 
             val writePermissionLauncher = rememberLauncherForActivityResult(
@@ -153,25 +176,42 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            ChoomTheme(themeId = state.themeId) {
-                val tokens = ChoomTheme.tokens
-                SideEffect {
-                    val statusScrim = tokens.colors.background.toArgb()
-                    val navScrim = tokens.colors.backgroundDeep.toArgb()
-                    enableEdgeToEdge(
-                        statusBarStyle = if (tokens.isDark) {
-                            SystemBarStyle.dark(statusScrim)
-                        } else {
-                            SystemBarStyle.light(statusScrim, statusScrim)
-                        },
-                        navigationBarStyle = if (tokens.isDark) {
-                            SystemBarStyle.dark(navScrim)
-                        } else {
-                            SystemBarStyle.light(navScrim, navScrim)
-                        }
+            val activeTrack = state.currentTrack
+            var coverAccent by remember { mutableStateOf<CoverThemeAccent?>(null) }
+            LaunchedEffect(state.themeId, activeTrack?.id, activeTrack?.artworkUri, activeTrack?.artworkSeed) {
+                coverAccent = if (state.themeId == ThemeId.NEO_BRUTALISM && activeTrack != null) {
+                    CoverColorExtractor.extractAdjacentAccent(
+                        context = this@MainActivity,
+                        artworkUri = activeTrack.artworkUri,
+                        artworkSeed = activeTrack.artworkSeed
                     )
+                } else {
+                    null
                 }
+            }
 
+            val baseThemeTokens = tokensFor(state.themeId)
+            LaunchedEffect(state.themeId, baseThemeTokens.isDark) {
+                val statusScrim = baseThemeTokens.colors.background.toArgb()
+                val navScrim = baseThemeTokens.colors.backgroundDeep.toArgb()
+                enableEdgeToEdge(
+                    statusBarStyle = if (baseThemeTokens.isDark) {
+                        SystemBarStyle.dark(statusScrim)
+                    } else {
+                        SystemBarStyle.light(statusScrim, statusScrim)
+                    },
+                    navigationBarStyle = if (baseThemeTokens.isDark) {
+                        SystemBarStyle.dark(navScrim)
+                    } else {
+                        SystemBarStyle.light(navScrim, navScrim)
+                    }
+                )
+            }
+
+            ChoomTheme(
+                themeId = state.themeId,
+                coverAccent = coverAccent
+            ) {
                 ChoomNavHost(
                     state = state.copy(
                         themeId = state.themeId,
@@ -216,7 +256,6 @@ class MainActivity : ComponentActivity() {
                     onPreviousTrack = viewModel::skipPrevious,
                     onSeekToFraction = viewModel::seekToFraction,
                     onSeekToLyric = viewModel::seekToLyric,
-                    onToggleLyricsAutoFollow = viewModel::toggleLyricsAutoFollow,
                     onToggleShuffle = viewModel::toggleShuffle,
                     onCycleRepeat = viewModel::cycleRepeatMode,
                     onToggleFavorite = viewModel::toggleFavorite,
@@ -231,7 +270,6 @@ class MainActivity : ComponentActivity() {
                     onOpenMetadataEditor = viewModel::openMetadataEditor,
                     onUpdateMetadataDraft = viewModel::updateMetadataDraft,
                     onSaveMetadataDraft = viewModel::saveMetadataDraft,
-                    onToggleRestoreQueue = viewModel::setRestoreQueueOnLaunch,
                     onToggleArtworkAmbience = viewModel::setArtworkAmbienceEnabled,
                     onToggleScan = {
                         if (!state.scanStatus.isScanning &&
@@ -284,7 +322,24 @@ class MainActivity : ComponentActivity() {
                     onSaveQueueAsPlaylist = viewModel::saveQueueAsPlaylist,
                     onCyclePlaybackSpeed = viewModel::cyclePlaybackSpeed,
                     onAddExcludedFolder = viewModel::addExcludedFolderPattern,
-                    onRemoveExcludedFolder = viewModel::removeExcludedFolderPattern
+                    onRemoveExcludedFolder = viewModel::removeExcludedFolderPattern,
+                    onSelectQueue = viewModel::selectViewedQueue,
+                    onActivateQueue = viewModel::activateQueue,
+                    onCreateQueue = viewModel::createQueue,
+                    onRenameQueue = viewModel::renameQueue,
+                    onDeleteQueue = viewModel::deleteQueue,
+                    onMoveQueueItemInQueue = viewModel::moveQueueItemInQueue,
+                    onRemoveFromQueueInQueue = viewModel::removeFromQueueInQueue,
+                    onClearQueueInQueue = viewModel::clearQueueInQueue,
+                    onPlayAllSongs = viewModel::playAllSongs,
+                    onPlayFavoriteSongs = viewModel::playFavoriteSongs,
+                    onSetSleepTimerMinutes = viewModel::setSleepTimerMinutes,
+                    onSetSleepTimerEndOfTrack = viewModel::setSleepTimerEndOfTrack,
+                    onCancelSleepTimer = viewModel::cancelSleepTimer,
+                    onSetMediaVolume = viewModel::setMediaVolume,
+                    onSubmitSearchQuery = viewModel::submitSearchQuery,
+                    onRemoveSearchHistoryItem = viewModel::removeSearchHistoryItem,
+                    onClearSearchHistory = viewModel::clearSearchHistory
                 )
             }
         }

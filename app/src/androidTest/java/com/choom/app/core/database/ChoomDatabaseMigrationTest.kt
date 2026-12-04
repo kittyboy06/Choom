@@ -36,11 +36,12 @@ class ChoomDatabaseMigrationTest {
 
         helper.runMigrationsAndValidate(
             "choom-migration-test.db",
-            4,
+            5,
             true,
             ChoomDatabase.MIGRATION_1_2,
             ChoomDatabase.MIGRATION_2_3,
-            ChoomDatabase.MIGRATION_3_4
+            ChoomDatabase.MIGRATION_3_4,
+            ChoomDatabase.MIGRATION_4_5
         ).use { migratedDb ->
             migratedDb.query("SELECT id, title, is_user_edited, is_favorite FROM tracks WHERE id = 'trk-v1'").use { cursor ->
                 assert(cursor.moveToFirst())
@@ -49,6 +50,7 @@ class ChoomDatabaseMigrationTest {
                 assert(cursor.getInt(3) == 0)
             }
             migratedDb.query("SELECT COUNT(*) FROM queue_snapshot").close()
+            migratedDb.query("SELECT COUNT(*) FROM named_queues").close()
             migratedDb.query("SELECT COUNT(*) FROM playlists").close()
             migratedDb.query("SELECT COUNT(*) FROM playlist_tracks").close()
             migratedDb.query("SELECT COUNT(*) FROM play_events").close()
