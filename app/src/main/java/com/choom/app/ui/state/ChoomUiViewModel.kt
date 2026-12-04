@@ -18,6 +18,7 @@ import com.choom.app.core.database.dao.SourceWithCount
 import com.choom.app.core.database.dao.TrackPlayStats
 import com.choom.app.core.database.dao.TrackWithPrimaryLocation
 import com.choom.app.core.datastore.AppPreferences
+import com.choom.app.core.datastore.BackupFrequency
 import com.choom.app.core.design.theme.ThemeId
 import com.choom.app.core.model.SourceAvailability
 import com.choom.app.core.model.SourceType
@@ -67,7 +68,7 @@ import javax.inject.Inject
 import kotlin.math.abs
 
 data class ChoomAppUiState(
-    val themeId: ThemeId = ThemeId.CYBERPUNK,
+    val themeId: ThemeId = ThemeId.NEO_BRUTALISM,
     val onboardingSeen: Boolean = false,
     val restoreQueueOnLaunch: Boolean = true,
     val artworkAmbienceEnabled: Boolean = true,
@@ -120,7 +121,8 @@ data class ChoomAppUiState(
     val backupBusy: Boolean = false,
     val playbackSpeed: Float = 1.0f,
     val excludedFolderPatterns: Set<String> = emptySet(),
-    val trackStatsById: Map<String, UiTrackStat> = emptyMap()
+    val trackStatsById: Map<String, UiTrackStat> = emptyMap(),
+    val backupFrequency: BackupFrequency = BackupFrequency.WEEKLY
 ) {
     val currentTrack: UiTrack?
         get() = tracks.firstOrNull { it.id == currentTrackId } ?: tracks.firstOrNull()
@@ -345,6 +347,7 @@ class ChoomUiViewModel @Inject constructor(
                             restoreQueueOnLaunch = core.prefs.restoreQueueOnLaunch,
                             artworkAmbienceEnabled = core.prefs.artworkAmbienceEnabled,
                             lastBackupLabel = core.prefs.lastBackupLabel,
+                            backupFrequency = core.prefs.backupFrequency,
                             excludedFolderPatterns = core.prefs.excludedFolderPatterns,
                             tracks = uiTracks,
                             albums = uiAlbums,
@@ -420,6 +423,11 @@ class ChoomUiViewModel @Inject constructor(
     fun setArtworkAmbienceEnabled(enabled: Boolean) {
         _uiState.update { it.copy(artworkAmbienceEnabled = enabled) }
         viewModelScope.launch { appPreferences.setArtworkAmbienceEnabled(enabled) }
+    }
+
+    fun setBackupFrequency(frequency: BackupFrequency) {
+        _uiState.update { it.copy(backupFrequency = frequency) }
+        viewModelScope.launch { appPreferences.setBackupFrequency(frequency) }
     }
 
     fun playTrack(trackId: String) {

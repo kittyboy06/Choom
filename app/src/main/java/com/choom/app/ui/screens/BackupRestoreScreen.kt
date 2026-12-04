@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.choom.app.backup.BackupSelection
 import com.choom.app.backup.RestoreMode
+import com.choom.app.core.datastore.BackupFrequency
 import com.choom.app.core.design.components.ChoomButton
 import com.choom.app.core.design.components.ChoomButtonVariant
 import com.choom.app.core.design.components.ChoomCard
@@ -57,6 +58,7 @@ fun BackupRestoreScreen(
     onInspectArchiveClick: () -> Unit,
     onConfirmRestore: () -> Unit,
     onDismissPreview: () -> Unit,
+    onSelectBackupFrequency: (BackupFrequency) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = ChoomTheme.tokens
@@ -111,6 +113,33 @@ fun BackupRestoreScreen(
                             text = state.backupStatusMessage,
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.colors.success
+                        )
+                    }
+                }
+            }
+        }
+
+        // Backup frequency selector
+        item {
+            ChoomCard {
+                Text(
+                    text = "Backup schedule preference",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = tokens.colors.textPrimary
+                )
+                Spacer(modifier = Modifier.height(ChoomSpacing.space1))
+                Text(
+                    text = state.backupFrequency.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.colors.textSecondary
+                )
+                Spacer(modifier = Modifier.height(ChoomSpacing.space3))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)) {
+                    items(BackupFrequency.entries) { freq ->
+                        ChoomFilterChip(
+                            label = freq.label,
+                            selected = state.backupFrequency == freq,
+                            onClick = { onSelectBackupFrequency(freq) }
                         )
                     }
                 }

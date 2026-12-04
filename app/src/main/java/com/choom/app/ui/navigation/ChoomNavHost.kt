@@ -30,6 +30,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.choom.app.backup.BackupSelection
 import com.choom.app.backup.RestoreMode
+import com.choom.app.core.datastore.BackupFrequency
 import com.choom.app.core.design.components.ChoomMiniPlayer
 import com.choom.app.core.design.theme.ChoomTheme
 import com.choom.app.core.design.theme.ThemeId
@@ -137,6 +138,11 @@ fun ChoomNavHost(
     onCyclePlaybackSpeed: () -> Unit = {},
     onAddExcludedFolder: (String) -> Unit = {},
     onRemoveExcludedFolder: (String) -> Unit = {},
+    hasNotificationPermission: Boolean = true,
+    onRequestNotificationPermission: () -> Unit = {},
+    hasUnrestrictedBatteryAccess: Boolean = true,
+    onRequestBatteryOptimization: () -> Unit = {},
+    onSelectBackupFrequency: (BackupFrequency) -> Unit = {},
     navController: NavHostController = rememberNavController()
 ) {
     val tokens = ChoomTheme.tokens
@@ -234,9 +240,17 @@ fun ChoomNavHost(
                 OnboardingScreen(
                     selectedThemeId = state.themeId,
                     hasAudioPermission = hasAudioPermission,
+                    hasNotificationPermission = hasNotificationPermission,
+                    hasUnrestrictedBatteryAccess = hasUnrestrictedBatteryAccess,
+                    restoreQueueOnLaunch = state.restoreQueueOnLaunch,
+                    backupFrequency = state.backupFrequency,
                     onSelectTheme = onSelectTheme,
                     onRequestAudioPermission = onRequestAudioPermission,
+                    onRequestNotificationPermission = onRequestNotificationPermission,
+                    onRequestBatteryOptimization = onRequestBatteryOptimization,
                     onAddFolderClick = onAddFolderClick,
+                    onToggleRestoreQueue = onToggleRestoreQueue,
+                    onSelectBackupFrequency = onSelectBackupFrequency,
                     onContinueToLibrary = {
                         onCompleteOnboarding()
                         navController.navigate(ChoomRoute.HOME.route) {
@@ -326,11 +340,13 @@ fun ChoomNavHost(
                 SettingsScreen(
                     state = state,
                     hasAudioPermission = hasAudioPermission,
+                    hasUnrestrictedBatteryAccess = hasUnrestrictedBatteryAccess,
                     onSelectTheme = onSelectTheme,
                     onToggleRestoreQueue = onToggleRestoreQueue,
                     onToggleArtworkAmbience = onToggleArtworkAmbience,
                     onToggleScan = onToggleScan,
                     onRequestAudioPermission = onRequestAudioPermission,
+                    onRequestBatteryOptimization = onRequestBatteryOptimization,
                     onAddFolderClick = onAddFolderClick,
                     onClearHistory = onClearHistory,
                     onOpenAudioEffects = { navController.navigate(ChoomRoute.AUDIO_EFFECTS.route) },
@@ -430,7 +446,8 @@ fun ChoomNavHost(
                     onExportClick = onExportBackupClick,
                     onInspectArchiveClick = onInspectBackupClick,
                     onConfirmRestore = onApplyBackupRestore,
-                    onDismissPreview = onDismissBackupPreview
+                    onDismissPreview = onDismissBackupPreview,
+                    onSelectBackupFrequency = onSelectBackupFrequency
                 )
             }
         }

@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.choom.app.core.design.components.ChoomArtwork
+import com.choom.app.core.design.components.ChoomBrandMark
 import com.choom.app.core.design.components.ChoomButton
 import com.choom.app.core.design.components.ChoomCard
 import com.choom.app.core.design.components.ChoomEmptyStateCard
@@ -90,13 +91,8 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "CHOOM",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = tokens.colors.textPrimary,
-                        modifier = Modifier.semantics { heading() }
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ChoomBrandMark()
                     Text(
                         text = "${state.tracks.size} local tracks indexed",
                         style = ChoomMonoStyle,

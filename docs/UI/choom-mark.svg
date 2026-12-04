@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512" role="img" aria-label="CHOOM mark">
+  <!-- Solid Nocturnal Canvas backdrop (no gradients) -->
+  <rect width="108" height="108" rx="22" fill="#0B1019" />
+  <!-- Geometric chamfered C-housing -->
+  <path d="M 34,29 H 79 V 40.25 H 40.25 V 67.75 H 79 V 79 H 34 L 29,74 V 34 Z" fill="#F1F5F9" />
+  <!-- Play wedge -->
+  <path d="M 51.5,45.25 L 71.5,54 L 51.5,62.75 Z" fill="#00E5FF" />
+</svg>

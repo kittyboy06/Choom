@@ -9,6 +9,6 @@ enum class ThemeId(val storageId: String, val displayName: String) {
 
     companion object {
         fun fromStorageId(id: String?): ThemeId =
-            entries.firstOrNull { it.storageId == id } ?: CYBERPUNK
+            entries.firstOrNull { it.storageId == id } ?: NEO_BRUTALISM
     }
 }

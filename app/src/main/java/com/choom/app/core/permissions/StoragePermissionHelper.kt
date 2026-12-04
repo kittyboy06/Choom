@@ -1,12 +1,15 @@
 package com.choom.app.core.permissions
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.choom.app.core.model.SourceAvailability
 import javax.inject.Inject
@@ -43,6 +46,28 @@ class StoragePermissionHelper @Inject constructor() {
         ) == PackageManager.PERMISSION_GRANTED
     } else {
         true
+    }
+
+    fun hasUnrestrictedBatteryAccess(context: Context): Boolean {
+        val powerManager = context.getSystemService(PowerManager::class.java) ?: return false
+        return powerManager.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    @SuppressLint("BatteryLife")
+    fun createBatteryOptimizationIntent(context: Context): Intent {
+        val packageUri = Uri.fromParts("package", context.packageName, null)
+        val directRequest = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = packageUri
+        }
+        val packageManager = context.packageManager
+        if (directRequest.resolveActivity(packageManager) != null) {
+            return directRequest
+        }
+        val listSettings = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        if (listSettings.resolveActivity(packageManager) != null) {
+            return listSettings
+        }
+        return Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
     }
 
     fun takePersistableTreePermission(

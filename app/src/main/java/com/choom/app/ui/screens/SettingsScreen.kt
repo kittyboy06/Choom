@@ -20,9 +20,15 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -31,10 +37,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +53,7 @@ import com.choom.app.core.design.components.ChoomButtonVariant
 import com.choom.app.core.design.components.ChoomCard
 import com.choom.app.core.design.components.ChoomConfirmDialog
 import com.choom.app.core.design.components.ChoomFilterChip
+import com.choom.app.core.design.components.ChoomIconButton
 import com.choom.app.core.design.components.ChoomScanProgressCard
 import com.choom.app.core.design.components.ChoomTagBadge
 import com.choom.app.core.design.components.ChoomTextField
@@ -55,6 +64,13 @@ import com.choom.app.core.design.theme.ChoomTheme
 import com.choom.app.core.design.theme.ThemeId
 import com.choom.app.core.design.theme.tokensFor
 import com.choom.app.ui.state.ChoomAppUiState
+
+enum class SettingsSection(val title: String) {
+    MENU("Settings"),
+    APPEARANCE("Appearance"),
+    STORAGE("Library & storage"),
+    PLAYBACK("Playback & audio")
+}
 
 @Composable
 fun SettingsScreen(
@@ -72,11 +88,20 @@ fun SettingsScreen(
     onOpenBackupRestore: () -> Unit = {},
     onAddExcludedFolder: (String) -> Unit = {},
     onRemoveExcludedFolder: (String) -> Unit = {},
+    hasUnrestrictedBatteryAccess: Boolean = true,
+    onRequestBatteryOptimization: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = ChoomTheme.tokens
+    var activeSection by rememberSaveable { mutableStateOf(SettingsSection.MENU) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var showExcludeDialog by remember { mutableStateOf(false) }
+
+    val activeProfileName = state.audioEffects.profiles
+        .firstOrNull { it.id == state.audioEffects.activeProfileId }
+        ?.name ?: "Phone Speaker"
+    val eqSummary = if (state.audioEffects.bypassEnabled) "EQ Bypassed" else activeProfileName
+    val totalMinutes = (state.totalListeningMs / 60_000L).coerceAtLeast(0L)
 
     LazyColumn(
         modifier = modifier
@@ -88,244 +113,304 @@ fun SettingsScreen(
             top = ChoomSpacing.space4,
             bottom = 112.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space4)
+        verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
     ) {
         item {
-            Text(
-                text = "Settings",
-                style = MaterialTheme.typography.headlineLarge,
-                color = tokens.colors.textPrimary,
-                modifier = Modifier.semantics { heading() }
-            )
-        }
-
-        // Dual-identity live theme switcher with real token previews (Section 25.4)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)) {
-                Text(
-                    text = "Visual identity",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = tokens.colors.textPrimary
-                )
-                Text(
-                    text = "Switches immediately without interrupting playback or losing queue state.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.colors.textSecondary
-                )
+            if (activeSection == SettingsSection.MENU) {
+                Column(verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space1)) {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = tokens.colors.textPrimary,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = "Organized by theme, library storage, audio, stats, and backups.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tokens.colors.textSecondary
+                    )
+                }
+            } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)
                 ) {
-                    ThemeId.entries.forEach { candidate ->
-                        ThemePreviewCard(
-                            targetThemeId = candidate,
-                            isSelected = state.themeId == candidate,
-                            onSelect = { onSelectTheme(candidate) },
-                            modifier = Modifier.weight(1f)
+                    ChoomIconButton(
+                        onClick = { activeSection = SettingsSection.MENU },
+                        outlined = tokens.elevation.usesHardShadow
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back to settings"
                         )
                     }
+                    Text(
+                        text = activeSection.title,
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = tokens.colors.textPrimary,
+                        modifier = Modifier.semantics { heading() }
+                    )
                 }
             }
         }
 
-        // Storage & scan
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)) {
-                Text(
-                    text = "Storage & scanning",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = tokens.colors.textPrimary
-                )
-                ChoomScanProgressCard(
-                    sourceLabel = state.scanStatus.sourceLabel,
-                    scannedCount = state.scanStatus.scannedCount,
-                    totalCount = state.scanStatus.totalCount,
-                    skippedCount = state.scanStatus.skippedCount,
-                    isScanning = state.scanStatus.isScanning,
-                    onCancelScan = onToggleScan
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
-                ) {
-                    ChoomButton(
-                        onClick = onToggleScan,
-                        variant = ChoomButtonVariant.PRIMARY,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(if (state.scanStatus.isScanning) "Pause scan" else "Rescan library")
-                    }
-                    ChoomButton(
-                        onClick = onAddFolderClick,
-                        variant = ChoomButtonVariant.OUTLINED,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Add folder")
-                    }
+        when (activeSection) {
+            SettingsSection.MENU -> {
+                item {
+                    SettingsMenuRow(
+                        icon = Icons.Outlined.Palette,
+                        title = "Appearance",
+                        subtitle = "${state.themeId.displayName} theme · Ambient framing ${if (state.artworkAmbienceEnabled) "on" else "off"}",
+                        onClick = { activeSection = SettingsSection.APPEARANCE }
+                    )
                 }
-                if (!hasAudioPermission) {
-                    ChoomButton(
-                        onClick = onRequestAudioPermission,
-                        variant = ChoomButtonVariant.SECONDARY,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Grant MediaStore audio permission")
-                    }
+                item {
+                    val permText = if (hasAudioPermission) "Audio granted" else "Permission required"
+                    SettingsMenuRow(
+                        icon = Icons.Outlined.Folder,
+                        title = "Library & storage",
+                        subtitle = "${state.tracks.size} tracks · ${state.folders.size} sources · $permText",
+                        badgeText = if (!hasAudioPermission) "Action" else null,
+                        onClick = { activeSection = SettingsSection.STORAGE }
+                    )
                 }
+                item {
+                    val batteryText = if (hasUnrestrictedBatteryAccess) "Battery unrestricted" else "Battery restricted"
+                    SettingsMenuRow(
+                        icon = Icons.Outlined.Tune,
+                        title = "Playback & audio effects",
+                        subtitle = "Restore queue ${if (state.restoreQueueOnLaunch) "on" else "off"} · $eqSummary · $batteryText",
+                        badgeText = if (!hasUnrestrictedBatteryAccess) "Action" else null,
+                        onClick = { activeSection = SettingsSection.PLAYBACK }
+                    )
+                }
+                item {
+                    SettingsMenuRow(
+                        icon = Icons.Outlined.BarChart,
+                        title = "Listening statistics",
+                        subtitle = "$totalMinutes min listened · ${state.topPlayedCount} played tracks · ${state.completedPlaysCount} completed",
+                        onClick = onOpenStats
+                    )
+                }
+                item {
+                    SettingsMenuRow(
+                        icon = Icons.Outlined.Backup,
+                        title = "Backup & restore",
+                        subtitle = "${state.backupFrequency.label} · ${state.lastBackupLabel}",
+                        onClick = onOpenBackupRestore
+                    )
+                }
+            }
 
-                ChoomCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Excluded MediaStore folders",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = tokens.colors.textPrimary
-                            )
-                            Text(
-                                text = if (state.excludedFolderPatterns.isEmpty()) {
-                                    "Skip ringtones, voice notes, or messaging folders by path name."
-                                } else {
-                                    "Tap an exclusion chip to remove it and rescan."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.colors.textSecondary
-                            )
-                        }
-                        ChoomButton(
-                            onClick = { showExcludeDialog = true },
-                            variant = ChoomButtonVariant.OUTLINED
+            SettingsSection.APPEARANCE -> {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)) {
+                        Text(
+                            text = "Visual identity",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = tokens.colors.textPrimary
+                        )
+                        Text(
+                            text = "Switches immediately without interrupting playback or losing queue state.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.colors.textSecondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
                         ) {
-                            Text("Exclude")
-                        }
-                    }
-                    if (state.excludedFolderPatterns.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(ChoomSpacing.space2))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)) {
-                            items(state.excludedFolderPatterns.toList().sorted()) { pattern ->
-                                ChoomFilterChip(
-                                    label = "✕ $pattern",
-                                    selected = true,
-                                    onClick = { onRemoveExcludedFolder(pattern) }
+                            ThemeId.entries.forEach { candidate ->
+                                ThemePreviewCard(
+                                    targetThemeId = candidate,
+                                    isSelected = state.themeId == candidate,
+                                    onSelect = { onSelectTheme(candidate) },
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                     }
                 }
-            }
-        }
-
-        // Playback & appearance preferences
-        item {
-            ChoomCard {
-                Text(
-                    text = "Playback & presentation",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = tokens.colors.textPrimary
-                )
-                Spacer(modifier = Modifier.height(ChoomSpacing.space3))
-                PreferenceToggleRow(
-                    title = "Restore last queue on launch",
-                    subtitle = "Reopen previous queue and playback position after process stop.",
-                    checked = state.restoreQueueOnLaunch,
-                    onCheckedChange = onToggleRestoreQueue
-                )
-                Spacer(modifier = Modifier.height(ChoomSpacing.space3))
-                PreferenceToggleRow(
-                    title = "Artwork ambient framing",
-                    subtitle = "Apply theme-specific lighting or plate around Now Playing artwork.",
-                    checked = state.artworkAmbienceEnabled,
-                    onCheckedChange = onToggleArtworkAmbience
-                )
-                Spacer(modifier = Modifier.height(ChoomSpacing.space3))
-                ChoomButton(
-                    onClick = onOpenAudioEffects,
-                    variant = ChoomButtonVariant.OUTLINED,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val activeProfileName = state.audioEffects.profiles
-                        .firstOrNull { it.id == state.audioEffects.activeProfileId }
-                        ?.name ?: "Speaker"
-                    val eqSummary = if (state.audioEffects.bypassEnabled) "Bypassed" else activeProfileName
-                    Text("Audio effects & EQ ($eqSummary)")
-                }
-            }
-        }
-
-        // Listening statistics & history
-        item {
-            ChoomCard {
-                Text(
-                    text = "Listening statistics",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = tokens.colors.textPrimary
-                )
-                Spacer(modifier = Modifier.height(ChoomSpacing.space1))
-                Text(
-                    text = "Tracked locally on device. Skips under 5 seconds are excluded.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.colors.textSecondary
-                )
-                Spacer(modifier = Modifier.height(ChoomSpacing.space2))
-                val totalMinutes = (state.totalListeningMs / 60_000L).coerceAtLeast(0L)
-                Text(
-                    text = "$totalMinutes min listened · ${state.topPlayedCount} played tracks · ${state.completedPlaysCount} completed",
-                    style = ChoomMonoStyle,
-                    color = if (tokens.isDark) tokens.colors.actionPrimary else tokens.colors.textPrimary
-                )
-                Spacer(modifier = Modifier.height(ChoomSpacing.space3))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
-                ) {
-                    ChoomButton(
-                        onClick = onOpenStats,
-                        variant = ChoomButtonVariant.SECONDARY,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("View full stats")
-                    }
-                    ChoomButton(
-                        onClick = { showClearHistoryConfirm = true },
-                        variant = ChoomButtonVariant.OUTLINED,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Clear history")
+                item {
+                    ChoomCard {
+                        PreferenceToggleRow(
+                            title = "Artwork ambient framing",
+                            subtitle = "Apply theme-specific lighting or backing plate around Now Playing artwork.",
+                            checked = state.artworkAmbienceEnabled,
+                            onCheckedChange = onToggleArtworkAmbience
+                        )
                     }
                 }
             }
-        }
 
-        // Backup & restore flow (Section 22)
-        item {
-            ChoomCard {
-                Text(
-                    text = "Backup & restore",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = tokens.colors.textPrimary
-                )
-                Spacer(modifier = Modifier.height(ChoomSpacing.space1))
-                Text(
-                    text = "Exports selectable playlists, favorites, lyrics, history, queue, and settings via SAF without copying audio files.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.colors.textSecondary
-                )
-                Spacer(modifier = Modifier.height(ChoomSpacing.space2))
-                Text(
-                    text = "Latest: ${state.lastBackupLabel}",
-                    style = ChoomMonoStyle,
-                    color = tokens.colors.textSubtle
-                )
-                Spacer(modifier = Modifier.height(ChoomSpacing.space3))
-                ChoomButton(
-                    onClick = onOpenBackupRestore,
-                    variant = ChoomButtonVariant.SECONDARY,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Manage backup & restore")
+            SettingsSection.STORAGE -> {
+                item {
+                    ChoomScanProgressCard(
+                        sourceLabel = state.scanStatus.sourceLabel,
+                        scannedCount = state.scanStatus.scannedCount,
+                        totalCount = state.scanStatus.totalCount,
+                        skippedCount = state.scanStatus.skippedCount,
+                        isScanning = state.scanStatus.isScanning,
+                        onCancelScan = onToggleScan
+                    )
+                }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3)
+                    ) {
+                        ChoomButton(
+                            onClick = onToggleScan,
+                            variant = ChoomButtonVariant.PRIMARY,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (state.scanStatus.isScanning) "Pause scan" else "Rescan library")
+                        }
+                        ChoomButton(
+                            onClick = onAddFolderClick,
+                            variant = ChoomButtonVariant.OUTLINED,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Add folder")
+                        }
+                    }
+                }
+                if (!hasAudioPermission) {
+                    item {
+                        ChoomCard(borderColor = tokens.colors.warning) {
+                            Text(
+                                text = "MediaStore audio permission required",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = tokens.colors.textPrimary
+                            )
+                            Spacer(modifier = Modifier.height(ChoomSpacing.space1))
+                            Text(
+                                text = "Grant audio permission so CHOOM can scan shared device music automatically.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.colors.textSecondary
+                            )
+                            Spacer(modifier = Modifier.height(ChoomSpacing.space3))
+                            ChoomButton(
+                                onClick = onRequestAudioPermission,
+                                variant = ChoomButtonVariant.SECONDARY,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Grant MediaStore audio permission")
+                            }
+                        }
+                    }
+                }
+                item {
+                    ChoomCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Excluded MediaStore folders",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = tokens.colors.textPrimary
+                                )
+                                Text(
+                                    text = if (state.excludedFolderPatterns.isEmpty()) {
+                                        "Skip ringtones, voice notes, or messaging folders by path name."
+                                    } else {
+                                        "Tap an exclusion chip to remove it and rescan."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = tokens.colors.textSecondary
+                                )
+                            }
+                            ChoomButton(
+                                onClick = { showExcludeDialog = true },
+                                variant = ChoomButtonVariant.OUTLINED
+                            ) {
+                                Text("Exclude")
+                            }
+                        }
+                        if (state.excludedFolderPatterns.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(ChoomSpacing.space2))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2)) {
+                                items(state.excludedFolderPatterns.toList().sorted()) { pattern ->
+                                    ChoomFilterChip(
+                                        label = "✕ $pattern",
+                                        selected = true,
+                                        onClick = { onRemoveExcludedFolder(pattern) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SettingsSection.PLAYBACK -> {
+                item {
+                    ChoomCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Unrestricted battery access",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = tokens.colors.textPrimary
+                            )
+                            ChoomTagBadge(
+                                text = if (hasUnrestrictedBatteryAccess) "Unrestricted" else "Restricted",
+                                highlighted = hasUnrestrictedBatteryAccess
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(ChoomSpacing.space1))
+                        Text(
+                            text = if (hasUnrestrictedBatteryAccess) {
+                                "Background playback is excluded from system battery restrictions."
+                            } else {
+                                "Allow unrestricted battery usage so device managers do not force-stop background playback."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.colors.textSecondary
+                        )
+                        if (!hasUnrestrictedBatteryAccess) {
+                            Spacer(modifier = Modifier.height(ChoomSpacing.space3))
+                            ChoomButton(
+                                onClick = onRequestBatteryOptimization,
+                                variant = ChoomButtonVariant.PRIMARY,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Allow unrestricted battery")
+                            }
+                        }
+                    }
+                }
+                item {
+                    ChoomCard {
+                        PreferenceToggleRow(
+                            title = "Restore last queue on launch",
+                            subtitle = "Reopen previous queue and playback position after process stop.",
+                            checked = state.restoreQueueOnLaunch,
+                            onCheckedChange = onToggleRestoreQueue
+                        )
+                        Spacer(modifier = Modifier.height(ChoomSpacing.space3))
+                        ChoomButton(
+                            onClick = onOpenAudioEffects,
+                            variant = ChoomButtonVariant.OUTLINED,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Audio effects & EQ ($eqSummary)")
+                        }
+                        Spacer(modifier = Modifier.height(ChoomSpacing.space2))
+                        ChoomButton(
+                            onClick = { showClearHistoryConfirm = true },
+                            variant = ChoomButtonVariant.OUTLINED,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Clear listening history")
+                        }
+                    }
                 }
             }
         }
@@ -395,6 +480,59 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsMenuRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    badgeText: String? = null
+) {
+    val tokens = ChoomTheme.tokens
+    ChoomCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space3),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (tokens.isDark) tokens.colors.actionPrimary else tokens.colors.textPrimary,
+                modifier = Modifier.size(24.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(ChoomSpacing.space2),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.colors.textPrimary
+                    )
+                    if (badgeText != null) {
+                        ChoomTagBadge(text = badgeText, highlighted = true)
+                    }
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.colors.textSecondary
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = tokens.colors.textSecondary
+            )
         }
     }
 }

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 72" width="560" height="144" role="img" aria-label="CHOOM logo">
+  <!-- Flat solid mark + Space Grotesk SemiBold wordmark (no gradients, no glow) -->
+  <rect width="280" height="72" rx="12" fill="#0B1019" />
+  <g transform="translate(24, 16) scale(1.6667)">
+    <path d="M 4,2 H 22 V 6.5 H 6.5 V 17.5 H 22 V 22 H 4 L 2,20 V 4 Z" fill="#00E5FF" />
+    <path d="M 11,8.5 L 19,12 L 11,15.5 Z" fill="#00E5FF" />
+  </g>
+  <text x="80" y="45" fill="#F1F5F9" font-family="'Space Grotesk', sans-serif" font-size="28" font-weight="600" letter-spacing="-0.02em">CHOOM</text>
+</svg>

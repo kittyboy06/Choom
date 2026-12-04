@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -19,6 +20,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.choom.app.core.datastore.AppPreferences
 import com.choom.app.core.datastore.AppPreferencesState
@@ -59,6 +63,26 @@ class MainActivity : ComponentActivity() {
             var hasPermission by remember {
                 mutableStateOf(storagePermissionHelper.hasMediaStoreAudioPermission(this))
             }
+            var hasNotificationPermission by remember {
+                mutableStateOf(storagePermissionHelper.hasNotificationPermission(this))
+            }
+            var hasUnrestrictedBatteryAccess by remember {
+                mutableStateOf(storagePermissionHelper.hasUnrestrictedBatteryAccess(this))
+            }
+            var pendingOpenFolderAfterPermission by remember { mutableStateOf(false) }
+
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        hasPermission = storagePermissionHelper.hasMediaStoreAudioPermission(this@MainActivity)
+                        hasNotificationPermission = storagePermissionHelper.hasNotificationPermission(this@MainActivity)
+                        hasUnrestrictedBatteryAccess = storagePermissionHelper.hasUnrestrictedBatteryAccess(this@MainActivity)
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
 
             val writePermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -71,14 +95,6 @@ class MainActivity : ComponentActivity() {
                 writePermissionLauncher.launch(IntentSenderRequest.Builder(sender).build())
             }
 
-            val permissionLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.RequestMultiplePermissions()
-            ) {
-                val granted = storagePermissionHelper.hasMediaStoreAudioPermission(this)
-                hasPermission = granted
-                viewModel.onAudioPermissionResult(granted)
-            }
-
             val safTreeLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocumentTree()
             ) { uri ->
@@ -87,9 +103,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val permissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestMultiplePermissions()
+            ) {
+                val granted = storagePermissionHelper.hasMediaStoreAudioPermission(this)
+                hasPermission = granted
+                viewModel.onAudioPermissionResult(granted)
+                if (pendingOpenFolderAfterPermission) {
+                    pendingOpenFolderAfterPermission = false
+                    safTreeLauncher.launch(null)
+                }
+            }
+
             val notificationPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
-            ) { }
+            ) {
+                hasNotificationPermission = storagePermissionHelper.hasNotificationPermission(this)
+            }
+
+            val batteryOptimizationLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.StartActivityForResult()
+            ) {
+                hasUnrestrictedBatteryAccess = storagePermissionHelper.hasUnrestrictedBatteryAccess(this)
+            }
 
             val backupExportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.CreateDocument("application/json")
@@ -142,13 +178,37 @@ class MainActivity : ComponentActivity() {
                         onboardingSeen = state.onboardingSeen || initialPrefs.onboardingSeen
                     ),
                     hasAudioPermission = hasPermission,
+                    hasNotificationPermission = hasNotificationPermission,
+                    hasUnrestrictedBatteryAccess = hasUnrestrictedBatteryAccess,
                     onRequestAudioPermission = {
                         permissionLauncher.launch(
                             storagePermissionHelper.requiredAudioPermissions().toTypedArray()
                         )
                     },
-                    onAddFolderClick = { safTreeLauncher.launch(null) },
+                    onRequestNotificationPermission = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                    onRequestBatteryOptimization = {
+                        runCatching {
+                            batteryOptimizationLauncher.launch(
+                                storagePermissionHelper.createBatteryOptimizationIntent(this@MainActivity)
+                            )
+                        }
+                    },
+                    onAddFolderClick = {
+                        if (!storagePermissionHelper.hasMediaStoreAudioPermission(this@MainActivity)) {
+                            pendingOpenFolderAfterPermission = true
+                            permissionLauncher.launch(
+                                storagePermissionHelper.requiredAudioPermissions().toTypedArray()
+                            )
+                        } else {
+                            safTreeLauncher.launch(null)
+                        }
+                    },
                     onSelectTheme = viewModel::selectTheme,
+                    onSelectBackupFrequency = viewModel::setBackupFrequency,
                     onCompleteOnboarding = viewModel::completeOnboarding,
                     onPlayTrack = viewModel::playTrack,
                     onTogglePlayPause = viewModel::togglePlayPause,
@@ -173,7 +233,17 @@ class MainActivity : ComponentActivity() {
                     onSaveMetadataDraft = viewModel::saveMetadataDraft,
                     onToggleRestoreQueue = viewModel::setRestoreQueueOnLaunch,
                     onToggleArtworkAmbience = viewModel::setArtworkAmbienceEnabled,
-                    onToggleScan = viewModel::toggleScan,
+                    onToggleScan = {
+                        if (!state.scanStatus.isScanning &&
+                            !storagePermissionHelper.hasMediaStoreAudioPermission(this@MainActivity)
+                        ) {
+                            permissionLauncher.launch(
+                                storagePermissionHelper.requiredAudioPermissions().toTypedArray()
+                            )
+                        } else {
+                            viewModel.toggleScan()
+                        }
+                    },
                     onRetryPlayback = viewModel::retryPlayback,
                     onPlayNext = viewModel::playNext,
                     onAddToQueue = viewModel::addToQueue,

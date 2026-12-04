@@ -28,6 +28,7 @@ class ChoomScreensUiTest {
     @Test
     fun allCoreDestinationsAndThemeSwitchRenderCleanly() {
         var state by mutableStateOf(ChoomAppUiState(onboardingSeen = false))
+        var hasBatteryAccess by mutableStateOf(false)
 
         composeRule.setContent {
             ChoomTheme(
@@ -37,7 +38,9 @@ class ChoomScreensUiTest {
                 ChoomNavHost(
                     state = state,
                     hasAudioPermission = true,
+                    hasUnrestrictedBatteryAccess = hasBatteryAccess,
                     onRequestAudioPermission = {},
+                    onRequestBatteryOptimization = { hasBatteryAccess = true },
                     onAddFolderClick = {},
                     onSelectTheme = { state = state.copy(themeId = it) },
                     onCompleteOnboarding = { state = state.copy(onboardingSeen = true) },
@@ -83,8 +86,19 @@ class ChoomScreensUiTest {
             }
         }
 
-        // Onboarding -> Home
+        // Multi-step Onboarding (Welcome -> Storage -> Notifications -> Battery -> Backup) -> Home
         composeRule.onNodeWithText("CHOOM").assertIsDisplayed()
+        assert(state.themeId == ThemeId.NEO_BRUTALISM)
+        composeRule.onNodeWithText("Next").performClick()
+        composeRule.onNodeWithText("Storage permission").assertIsDisplayed()
+        composeRule.onNodeWithText("Next").performClick()
+        composeRule.onNodeWithText("Notification permission").assertIsDisplayed()
+        composeRule.onNodeWithText("Next").performClick()
+        composeRule.onNodeWithText("Unrestricted battery access").assertIsDisplayed()
+        composeRule.onNodeWithText("Allow unrestricted battery").performClick()
+        composeRule.onNodeWithText("Unrestricted").assertIsDisplayed()
+        composeRule.onNodeWithText("Next").performClick()
+        composeRule.onNodeWithText("Backup & preferences").assertIsDisplayed()
         composeRule.onNodeWithText("Continue to library").performClick()
         composeRule.onNodeWithText("Recently played").assertIsDisplayed()
 
@@ -111,9 +125,10 @@ class ChoomScreensUiTest {
         composeRule.onNodeWithText("Recent queries").assertIsDisplayed()
 
         composeRule.onNodeWithText("Settings").performClick()
+        composeRule.onNodeWithText("Appearance").performClick()
         composeRule.onNodeWithText("Visual identity").assertIsDisplayed()
-        composeRule.onNodeWithText("Neo-Brutalism").performClick()
+        composeRule.onNodeWithText("Cyberpunk").performClick()
         composeRule.waitForIdle()
-        assert(state.themeId == ThemeId.NEO_BRUTALISM)
+        assert(state.themeId == ThemeId.CYBERPUNK)
     }
 }

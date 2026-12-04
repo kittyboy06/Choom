@@ -34,7 +34,7 @@ class ChoomNavHostSmokeTest {
         hiltRule.inject()
         runBlocking {
             appPreferences.setOnboardingSeen(false)
-            appPreferences.setThemeId(ThemeId.CYBERPUNK)
+            appPreferences.setThemeId(ThemeId.NEO_BRUTALISM)
         }
     }
 
@@ -42,13 +42,18 @@ class ChoomNavHostSmokeTest {
     fun onboardingNavigatesToHomeAndThemeSwitchesInSettings() {
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.onNodeWithText("CHOOM").assertIsDisplayed()
-            composeRule.onNodeWithText("Continue to library").performScrollTo().performClick()
+            composeRule.onNodeWithText("Next").performClick()
+            composeRule.onNodeWithText("Next").performClick()
+            composeRule.onNodeWithText("Next").performClick()
+            composeRule.onNodeWithText("Next").performClick()
+            composeRule.onNodeWithText("Continue to library").performClick()
             composeRule.onNodeWithText("Recently played").assertIsDisplayed()
 
             composeRule.onNodeWithText("Settings").performClick()
+            composeRule.onNodeWithText("Appearance").performClick()
             composeRule.onNodeWithText("Visual identity").assertIsDisplayed()
-            composeRule.onNodeWithText("Neo-Brutalism").performClick()
             composeRule.onNodeWithText("Cyberpunk").performClick()
+            composeRule.onNodeWithText("Neo-Brutalism").performClick()
         }
     }
 }

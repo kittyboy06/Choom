@@ -30,20 +30,23 @@ class AppPreferencesTest {
         val prefs = AppPreferences(dataStore)
 
         val initial = prefs.state.first()
-        assertEquals(ThemeId.CYBERPUNK, initial.themeId)
+        assertEquals(ThemeId.NEO_BRUTALISM, initial.themeId)
         assertFalse(initial.onboardingSeen)
         assertTrue(initial.restoreQueueOnLaunch)
         assertTrue(initial.artworkAmbienceEnabled)
+        assertEquals(BackupFrequency.WEEKLY, initial.backupFrequency)
 
-        prefs.setThemeId(ThemeId.NEO_BRUTALISM)
+        prefs.setThemeId(ThemeId.CYBERPUNK)
         prefs.setOnboardingSeen(true)
         prefs.setRestoreQueueOnLaunch(false)
         prefs.setArtworkAmbienceEnabled(false)
+        prefs.setBackupFrequency(BackupFrequency.DAILY)
 
         val updated = prefs.state.first()
-        assertEquals(ThemeId.NEO_BRUTALISM, updated.themeId)
+        assertEquals(ThemeId.CYBERPUNK, updated.themeId)
         assertTrue(updated.onboardingSeen)
         assertFalse(updated.restoreQueueOnLaunch)
         assertFalse(updated.artworkAmbienceEnabled)
+        assertEquals(BackupFrequency.DAILY, updated.backupFrequency)
     }
 }

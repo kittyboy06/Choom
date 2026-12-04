@@ -13,8 +13,8 @@ class ThemeTokensTest {
     fun `theme ids round-trip through storage ids`() {
         assertEquals(ThemeId.NEO_BRUTALISM, ThemeId.fromStorageId("neo_brutalism"))
         assertEquals(ThemeId.CYBERPUNK, ThemeId.fromStorageId("cyberpunk"))
-        assertEquals(ThemeId.CYBERPUNK, ThemeId.fromStorageId("unknown_id"))
-        assertEquals(ThemeId.CYBERPUNK, ThemeId.fromStorageId(null))
+        assertEquals(ThemeId.NEO_BRUTALISM, ThemeId.fromStorageId("unknown_id"))
+        assertEquals(ThemeId.NEO_BRUTALISM, ThemeId.fromStorageId(null))
     }
 
     @Test

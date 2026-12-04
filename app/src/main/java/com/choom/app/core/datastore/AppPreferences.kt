@@ -12,8 +12,24 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
+enum class BackupFrequency(
+    val storageId: String,
+    val label: String,
+    val description: String
+) {
+    MANUAL("manual", "Manual only", "Export archives manually whenever you choose."),
+    DAILY("daily", "Daily reminder", "Prompt for a local archive export once a day."),
+    WEEKLY("weekly", "Weekly reminder", "Prompt for a local archive export once a week."),
+    MONTHLY("monthly", "Monthly reminder", "Prompt for a local archive export once a month.");
+
+    companion object {
+        fun fromStorageId(id: String?): BackupFrequency =
+            entries.firstOrNull { it.storageId == id } ?: WEEKLY
+    }
+}
+
 data class AppPreferencesState(
-    val themeId: ThemeId = ThemeId.CYBERPUNK,
+    val themeId: ThemeId = ThemeId.NEO_BRUTALISM,
     val onboardingSeen: Boolean = false,
     val restoreQueueOnLaunch: Boolean = true,
     val artworkAmbienceEnabled: Boolean = true,
@@ -22,7 +38,8 @@ data class AppPreferencesState(
     val audioEffectsActiveProfileId: String = "speaker",
     val audioEffectsSerializedProfiles: String = "",
     val lastBackupLabel: String = "No backup exported yet",
-    val excludedFolderPatterns: Set<String> = emptySet()
+    val excludedFolderPatterns: Set<String> = emptySet(),
+    val backupFrequency: BackupFrequency = BackupFrequency.WEEKLY
 )
 
 @Singleton
@@ -40,7 +57,8 @@ class AppPreferences @Inject constructor(
             audioEffectsActiveProfileId = prefs[KEY_EFFECTS_PROFILE_ID] ?: "speaker",
             audioEffectsSerializedProfiles = prefs[KEY_EFFECTS_PROFILES] ?: "",
             lastBackupLabel = prefs[KEY_LAST_BACKUP_LABEL] ?: "No backup exported yet",
-            excludedFolderPatterns = prefs[KEY_EXCLUDED_FOLDERS] ?: emptySet()
+            excludedFolderPatterns = prefs[KEY_EXCLUDED_FOLDERS] ?: emptySet(),
+            backupFrequency = BackupFrequency.fromStorageId(prefs[KEY_BACKUP_FREQUENCY])
         )
     }
 
@@ -84,6 +102,10 @@ class AppPreferences @Inject constructor(
         }
     }
 
+    suspend fun setBackupFrequency(frequency: BackupFrequency) {
+        dataStore.edit { it[KEY_BACKUP_FREQUENCY] = frequency.storageId }
+    }
+
     companion object {
         private val KEY_THEME_ID = stringPreferencesKey("theme_id")
         private val KEY_ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
@@ -95,5 +117,6 @@ class AppPreferences @Inject constructor(
         private val KEY_EFFECTS_PROFILES = stringPreferencesKey("audio_effects_profiles")
         private val KEY_LAST_BACKUP_LABEL = stringPreferencesKey("last_backup_label")
         private val KEY_EXCLUDED_FOLDERS = stringSetPreferencesKey("excluded_folder_patterns")
+        private val KEY_BACKUP_FREQUENCY = stringPreferencesKey("backup_frequency")
     }
 }
